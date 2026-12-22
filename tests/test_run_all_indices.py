@@ -14,7 +14,15 @@ from climflow.config import INDEX_VARIABLES
 from climflow.runner import run
 
 STATIONS = ["007", "ST02"]
-UNITS = {"pr": "mm d-1", "tasmax": "degC", "tasmin": "degC", "tas": "degC", "hurs": "%"}
+UNITS = {
+    "pr": "mm d-1",
+    "tasmax": "degC",
+    "tasmin": "degC",
+    "tas": "degC",
+    "hurs": "%",
+    "vpd_hourly": "kPa",
+    "heat_index_hourly": "degC",
+}
 OPTIONS: dict[str, dict[str, Any]] = {
     "spi": {"scales": [1, 3]},
     "hot_days": {"threshold": 33.0},
@@ -34,6 +42,8 @@ def _create_weather() -> xr.Dataset:
         "tasmin": tas - rng.uniform(2, 6, shape),
         "tas": tas,
         "hurs": rng.uniform(55, 95, shape),
+        "vpd_hourly": rng.uniform(0.2, 3, shape),
+        "heat_index_hourly": tas + rng.uniform(4, 14, shape),
     }
     return xr.Dataset(
         {
@@ -116,6 +126,9 @@ def test_options_and_order_reach_the_functions(results: tuple[Path, Path]) -> No
     with xr.open_dataset(results[1] / "hot_days.nc", engine="h5netcdf") as data:
         total = data.hot_days.sel(time=years).sum()
     assert total == (weather.tasmax.sel(time=years) >= 33).sum()
+    with xr.open_dataset(results[1] / "heat_index.nc", engine="h5netcdf") as data:
+        total = data.heat_index_hourly_days.sel(time=years).sum()
+    assert total == (weather.heat_index_hourly.sel(time=years) >= 38).sum()
     with xr.open_dataset(results[1] / "dtr.nc", engine="h5netcdf") as data:
         assert 7 < data.dtr.mean() < 11
     with xr.open_dataset(results[1] / "txx.nc", engine="h5netcdf") as data:

@@ -389,3 +389,26 @@ def test_curvilinear_grids_with_different_names_are_compared(tmp_path: Path) -> 
     )
     with pytest.raises(ValueError, match="tasmax"):
         read_dataset(cfg)
+
+
+def test_hourly_vpd_is_converted_and_checked(tmp_path: Path) -> None:
+    path = tmp_path / "vpd.nc"
+    cfg = InputConfig.model_validate(
+        {
+            "format": "netcdf",
+            "path": path,
+            "variables": {"vpd_hourly": {"name": "vpd"}},
+        }
+    )
+    data = xr.Dataset(
+        {"vpd": ("time", [5.0, 25.0], {"units": "hPa"})},
+        coords={"time": xr.date_range("2001-01-01", periods=2)},
+    )
+    data.to_netcdf(path, engine="h5netcdf")
+    with read_dataset(cfg) as result:
+        np.testing.assert_allclose(result.vpd_hourly, [0.5, 2.5])
+        assert result.vpd_hourly.attrs["units"] == "kPa"
+    data.vpd.attrs["units"] = "kPa"
+    data.to_netcdf(path, engine="h5netcdf")
+    with pytest.raises(ValueError, match="vpd_hourly outside 0 to 20 kPa"):
+        read_dataset(cfg)

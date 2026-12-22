@@ -18,7 +18,9 @@ from pydantic import (
 SpiScale = Annotated[
     Literal[1, 3, 6, 12], BeforeValidator(TypeAdapter(StrictInt).validate_python)
 ]
-VariableName = Literal["pr", "tasmax", "tasmin", "tas", "hurs"]
+VariableName = Literal[
+    "pr", "tasmax", "tasmin", "tas", "hurs", "vpd_hourly", "heat_index_hourly"
+]
 
 INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
     "rx5day": ("pr",),
@@ -33,6 +35,9 @@ INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
     "vpd": ("tas", "hurs"),
     "heat_index": ("tas", "hurs"),
 }
+
+# Daily values made from hourly data. They add columns next to the main result.
+HOURLY_VARIABLES = {"vpd": "vpd_hourly", "heat_index": "heat_index_hourly"}
 
 
 class VariableConfig(BaseModel):

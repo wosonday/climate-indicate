@@ -28,6 +28,11 @@ YEAR_START_FREQS = (
 
 _TEMPERATURE_RANGE = (-90, 60)
 _HUMIDITY_RANGE = (0, 105)
+# Units and plausible range of daily values made from hourly data.
+_HOURLY_RULES = {
+    "vpd_hourly": ("kPa", 0.0, 20.0),
+    "heat_index_hourly": ("degC", -90.0, 100.0),
+}
 
 
 def _parse_units(
@@ -134,11 +139,30 @@ def standardize_humidity(
     if is_percent:
         reduce_dims = [dim for dim in hurs.dims if dim != "station"]
         present = hurs.notnull().any(dim=reduce_dims)
-        errors["hurs values never exceed 1.5% and may be fractions"] = (
-            present & ~(hurs > 1.5).any(dim=reduce_dims)
-        )
+        errors["hurs values never exceed 1.5% and may be fractions"] = present & ~(
+            hurs > 1.5
+        ).any(dim=reduce_dims)
     _check_values(hurs, errors)
     return validate_humidity_values(hurs)
+
+
+def standardize_hourly_summary(
+    da: xr.DataArray, name: str, declared_units: str | None = None
+) -> xr.DataArray:
+    """Convert daily VPD or Heat Index made from hourly data and check the range."""
+    units, low, high = _HOURLY_RULES[name]
+    values, _ = _convert_units(da, name, units, declared_units)
+    message = f"{name} outside {low:g} to {high:g} {units}"
+    _check_values(values, {message: (values < low) | (values > high)})
+    return values
+
+
+def validate_hourly_summary(da: xr.DataArray, name: str) -> xr.DataArray:
+    """Check units, days and range; lazy input raises when computed."""
+    units, low, high = _HOURLY_RULES[name]
+    check_daily_axis(da)
+    check_units(da, units)
+    return _validate_range(da, low, high, f"{name} ({units})")
 
 
 def _validate_rain_block(values: np.ndarray) -> np.ndarray:

@@ -202,7 +202,9 @@ def test_units_and_humidity_bounds() -> None:
 
     hurs_104 = _constant_array(104.0, time, "hurs", "%")
     assert calculate_hurs_mean(hurs_104)["hurs_mean"].values == pytest.approx([100.0])
-    assert calculate_vpd(tas_c, hurs_104)["vpd"].values == pytest.approx([0.0], abs=1e-9)
+    assert calculate_vpd(tas_c, hurs_104)["vpd"].values == pytest.approx(
+        [0.0], abs=1e-9
+    )
 
     year_time = xr.date_range("2001-01-01", "2001-12-31", freq="D")
     hot_tas = _constant_array(35.0, year_time, "tas", "degC")
@@ -310,3 +312,47 @@ def test_vpd_is_mean_of_daily_values() -> None:
         create(np.full(30, 35.0), "degC"), hurs, threshold=99.0
     )
     assert above.heat_index_missing_days.item() == 335
+
+
+def test_hourly_values_are_added_beside_the_daily_result() -> None:
+    time = xr.date_range("2001-01-01", "2001-12-31", freq="D")
+    tas = _constant_array(30, time, "tas", "degC")
+    hurs = _constant_array(70, time, "hurs", "%")
+    vpd = _constant_array(2.5, time, "vpd_hourly", "kPa")
+    vpd[:4] = np.nan  # too many missing days, in the hourly result only
+    heat = _constant_array(40, time, "heat_index_hourly", "degC")
+    heat[10:13] = 45
+
+    monthly = calculate_vpd(tas, hurs, vpd)
+    xr.testing.assert_identical(
+        monthly[["vpd", "vpd_missing_days"]], calculate_vpd(tas, hurs)
+    )
+    assert np.isnan(monthly.vpd_hourly[0])
+    assert monthly.vpd_hourly_missing_days[0] == 4
+    np.testing.assert_allclose(monthly.vpd_hourly[1:], 2.5)
+
+    yearly = calculate_heat_index(tas, hurs, heat_index_hourly=heat)
+    main = calculate_heat_index(tas, hurs)
+    xr.testing.assert_identical(yearly[list(main.data_vars)], main)
+    assert yearly.heat_index_hourly_max.item() == 45
+    assert yearly.heat_index_hourly_days.item() == 3
+
+
+@pytest.mark.parametrize(
+    ("value", "units", "message"),
+    [(2500, "kPa", "vpd_hourly"), (-1, "kPa", "vpd_hourly"), (25, "hPa", "units")],
+)
+def test_wrong_hourly_vpd_stops(value: float, units: str, message: str) -> None:
+    time = xr.date_range("2001-01-01", "2001-01-31", freq="D")
+    tas = _constant_array(30, time, "tas", "degC")
+    hurs = _constant_array(70, time, "hurs", "%")
+    with pytest.raises(ValueError, match=message):
+        calculate_vpd(tas, hurs, _constant_array(value, time, "vpd_hourly", units))
+
+
+def test_hourly_values_must_share_the_days() -> None:
+    time = xr.date_range("2001-01-01", "2001-01-31", freq="D")
+    tas = _constant_array(30, time, "tas", "degC")
+    hurs = _constant_array(70, time, "hurs", "%")
+    with pytest.raises(ValueError, match="align|index|days"):
+        calculate_vpd(tas, hurs, _constant_array(2, time[1:], "vpd_hourly", "kPa"))

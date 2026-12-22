@@ -6,10 +6,11 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 
-from climflow.config import InputConfig
+from climflow.config import HOURLY_VARIABLES, InputConfig
 from climflow.quality import (
     rename_cell_coordinates,
     standardize_daily_time,
+    standardize_hourly_summary,
     standardize_humidity,
     standardize_precipitation,
     standardize_temperature,
@@ -156,6 +157,8 @@ def read_dataset(cfg: InputConfig) -> xr.Dataset:
                 variables[key] = standardize_precipitation(daily, variable.units)
             elif key == "hurs":
                 variables[key] = standardize_humidity(daily, variable.units)
+            elif key in HOURLY_VARIABLES.values():
+                variables[key] = standardize_hourly_summary(daily, key, variable.units)
             else:
                 variables[key] = standardize_temperature(daily, key, variable.units)
         result = xr.Dataset(variables)

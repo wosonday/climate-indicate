@@ -92,7 +92,9 @@ Quy tắc cho nhiệt độ và độ ẩm:
 - Năm thiếu quá 15 ngày, hoặc tháng thiếu quá 3 ngày, cho `NaN`. Biến `<chỉ_số>_missing_days` ghi số ngày thiếu.
 - Nhiệt độ ngoài khoảng -90 đến 60 degC, độ ẩm dưới 0 hoặc trên 105% làm chương trình dừng.
 - Ngày có `tasmax` thấp hơn `tasmin` bị coi là thiếu khi tính `dtr`.
-- `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Heat Index không xác định từ 20 degC trở xuống.
+- `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Đây là kết quả chính.
+- Có số liệu giờ thì khai báo thêm `vpd_hourly` (trung bình ngày của VPD từng giờ) và `heat_index_hourly` (Heat Index giờ cao nhất trong ngày). Cùng tệp kết quả sẽ có thêm `vpd_hourly`, `heat_index_hourly_max`, `heat_index_hourly_days`; kết quả chính không đổi.
+- Heat Index không xác định từ 20 degC trở xuống.
 
 ## Cách chạy
 
@@ -135,4 +137,16 @@ uv run --script scripts/fetch_era5_humidity.py LUOI.nc TEN_BIEN data/era5 1980 2
 - Cần khóa CDS trong `~/.cdsapirc` và đã chấp nhận giấy phép của bộ `reanalysis-era5-land-timeseries`.
 - `LUOI.nc` là lưới 0,1 độ; script chỉ tải các ô 1 độ có số liệu. Kết quả nằm trên đúng lưới đó.
 - Kết quả theo ngày, giờ Việt Nam: `tas`, `hurs`, `vpd` là trung bình của 24 giá trị giờ; `heat_index` là giờ cao nhất.
+- Tính cả hai cách từ tệp này:
+
+  ```yaml
+  input:
+    format: netcdf
+    path: data/era5/era5_land_daily_1980_2014.nc
+    variables:
+      tas: {name: tas}
+      hurs: {name: hurs}
+      vpd_hourly: {name: vpd}
+      heat_index_hourly: {name: heat_index}
+  ```
 - Không chạy hai bản cùng lúc: ECMWF yêu cầu gửi tuần tự. Bị ngắt thì chạy lại, các ô đã xong được giữ nguyên.

@@ -12,6 +12,7 @@ from typing import Any
 import xarray as xr
 
 from climflow.config import (
+    HOURLY_VARIABLES,
     INDEX_VARIABLES,
     HeatIndexConfig,
     HotDaysConfig,
@@ -105,16 +106,18 @@ def _compute_index(
 ) -> xr.Dataset:
     inputs = [dataset[name] for name in INDEX_VARIABLES[index.id]]
     month = cfg.year_start_month
+    name = HOURLY_VARIABLES.get(index.id)
+    hourly = {name: dataset[name]} if name in dataset else {}
     if isinstance(index, HotDaysConfig):
         return calculate_hot_days(dataset["tasmax"], index.threshold, month)
     if isinstance(index, HeatIndexConfig):
         return calculate_heat_index(
-            dataset["tas"], dataset["hurs"], index.threshold, month
+            dataset["tas"], dataset["hurs"], index.threshold, month, **hourly
         )
     if index.id in _YEARLY_INDICES:
         return _YEARLY_INDICES[index.id](*inputs, month)
     if index.id in _MONTHLY_INDICES:
-        return _MONTHLY_INDICES[index.id](*inputs)
+        return _MONTHLY_INDICES[index.id](*inputs, **hourly)
     if cfg.reference_period is None:
         raise ValueError(f"Index {index.id!r} requires 'reference_period'.")
     if isinstance(index, SpiConfig):
