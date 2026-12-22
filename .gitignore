@@ -13,3 +13,5 @@ dist/
 data/
 outputs/
 .env*
+# Derived tables behind the reports
+!reports/*/data/
