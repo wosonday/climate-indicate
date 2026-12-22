@@ -4,9 +4,45 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StrictInt,
+    TypeAdapter,
+    model_validator,
+)
 
-SpiScale = Literal[1, 3, 6, 12]
+SpiScale = Annotated[
+    Literal[1, 3, 6, 12], BeforeValidator(TypeAdapter(StrictInt).validate_python)
+]
+VariableName = Literal["pr", "tasmax", "tasmin", "tas", "hurs"]
+
+INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
+    "rx5day": ("pr",),
+    "spi": ("pr",),
+    "txx": ("tasmax",),
+    "hot_days": ("tasmax",),
+    "tx90p": ("tasmax",),
+    "tnn": ("tasmin",),
+    "tn10p": ("tasmin",),
+    "dtr": ("tasmin", "tasmax"),
+    "hurs_mean": ("hurs",),
+    "vpd": ("tas", "hurs"),
+    "heat_index": ("tas", "hurs"),
+}
+
+
+class VariableConfig(BaseModel):
+    """Source column or NetCDF variable and optional overrides."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    units: str | None = None
+    path: Path | None = None
 
 
 class InputConfig(BaseModel):
@@ -15,20 +51,24 @@ class InputConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     format: Literal["csv", "netcdf"]
-    path: Path
+    path: Path | None = None
     metadata: Path | None = None
-    variable: str
-    units: str | None = None
+    variables: dict[VariableName, VariableConfig] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _validate_format_fields(self) -> Self:
         if self.format == "csv":
-            if self.metadata is None:
-                raise ValueError("CSV input requires 'metadata'.")
-            if not self.units or not self.units.strip():
-                raise ValueError("CSV input requires 'units'.")
+            if self.path is None or self.metadata is None:
+                raise ValueError("CSV input requires 'path' and 'metadata'.")
+            for key, variable in self.variables.items():
+                if variable.path is not None:
+                    raise ValueError(f"CSV variable {key!r} cannot specify 'path'.")
+                if not variable.units or not variable.units.strip():
+                    raise ValueError(f"CSV variable {key!r} requires 'units'.")
         elif self.metadata is not None:
             raise ValueError("'metadata' is only supported for CSV input.")
+        elif self.path is None and any(v.path is None for v in self.variables.values()):
+            raise ValueError("NetCDF requires 'path' on the input or every variable.")
         return self
 
 
@@ -55,7 +95,36 @@ class SpiConfig(BaseModel):
         return self
 
 
-IndexConfig = Annotated[Rx5dayConfig | SpiConfig, Field(discriminator="id")]
+class SimpleIndexConfig(BaseModel):
+    """Temperature and humidity indices without options."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["txx", "tnn", "dtr", "tx90p", "tn10p", "hurs_mean", "vpd"]
+
+
+class HotDaysConfig(BaseModel):
+    """Threshold for counting hot days in degC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["hot_days"]
+    threshold: FiniteFloat = 35.0
+
+
+class HeatIndexConfig(BaseModel):
+    """Heat index threshold in degC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["heat_index"]
+    threshold: FiniteFloat = 41.0
+
+
+IndexConfig = Annotated[
+    Rx5dayConfig | SpiConfig | SimpleIndexConfig | HotDaysConfig | HeatIndexConfig,
+    Field(discriminator="id"),
+]
 
 
 class OutputConfig(BaseModel):
@@ -72,8 +141,8 @@ class RunConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     input: InputConfig
-    year_start_month: int = Field(default=1, ge=1, le=12)
-    reference_period: tuple[int, int] | None = None
+    year_start_month: StrictInt = Field(default=1, ge=1, le=12)
+    reference_period: tuple[StrictInt, StrictInt] | None = None
     indices: list[IndexConfig] = Field(min_length=1)
     output: OutputConfig
 
@@ -88,8 +157,14 @@ class RunConfig(BaseModel):
         if len(set(ids)) != len(ids):
             raise ValueError("Duplicate index ids are not allowed.")
 
-        if "spi" in ids and self.reference_period is None:
-            raise ValueError("Index 'spi' requires 'reference_period'.")
+        for index_id in ids:
+            for variable in INDEX_VARIABLES[index_id]:
+                if variable not in self.input.variables:
+                    raise ValueError(
+                        f"Index {index_id!r} requires variable {variable!r}."
+                    )
+            if index_id in {"spi", "tx90p", "tn10p"} and self.reference_period is None:
+                raise ValueError(f"Index {index_id!r} requires 'reference_period'.")
         return self
 
 
@@ -125,19 +200,12 @@ def load_config(path: Path) -> RunConfig:
 
     config = RunConfig.model_validate(raw)
     base_dir = path.parent.absolute()
-    resolved_input = config.input.model_copy(
-        update={
-            "path": _resolve_path(config.input.path, base_dir),
-            "metadata": (
-                _resolve_path(config.input.metadata, base_dir)
-                if config.input.metadata is not None
-                else None
-            ),
-        }
-    )
-    resolved_output = config.output.model_copy(
-        update={"path": _resolve_path(config.output.path, base_dir)}
-    )
-    return config.model_copy(
-        update={"input": resolved_input, "output": resolved_output}
-    )
+    if config.input.path is not None:
+        config.input.path = _resolve_path(config.input.path, base_dir)
+    if config.input.metadata is not None:
+        config.input.metadata = _resolve_path(config.input.metadata, base_dir)
+    for variable in config.input.variables.values():
+        if variable.path is not None:
+            variable.path = _resolve_path(variable.path, base_dir)
+    config.output.path = _resolve_path(config.output.path, base_dir)
+    return config

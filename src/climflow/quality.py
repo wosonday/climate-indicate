@@ -1,4 +1,4 @@
-"""Normalize precipitation and measure daily data coverage."""
+"""Normalize climate variables and measure daily data coverage."""
 
 from datetime import timedelta
 from tokenize import TokenError
@@ -26,60 +26,118 @@ YEAR_START_FREQS = (
 )
 
 
-def _parse_precipitation_units(
-    units: str, *, has_fallback: bool = False
+_TEMPERATURE_RANGE = (-90, 60)
+_HUMIDITY_RANGE = (0, 105)
+
+
+def _parse_units(
+    units: str, name: str, target: str, *, has_fallback: bool = False
 ) -> Unit | None:
     try:  # boundary: parse
         parsed = units2pint(units)
     except (PintError, ValueError, TokenError, NotImplementedError) as error:
         if has_fallback:
             return None
-        raise ValueError(f"Invalid precipitation units {units!r}") from error
-    if not parsed.is_compatible_with(units2pint("mm d-1"), "hydro"):
-        raise ValueError(f"Invalid precipitation units {units!r}")
+        raise ValueError(f"Invalid {name} units {units!r}") from error
+    contexts = ("hydro",) if name == "pr" else ()
+    if not units.strip() or not parsed.is_compatible_with(
+        units2pint(target), *contexts
+    ):
+        raise ValueError(f"Invalid {name} units {units!r}")
     return parsed
+
+
+def _convert_units(
+    da: xr.DataArray, name: str, target: str, declared_units: str | None
+) -> tuple[xr.DataArray, bool]:
+    """Resolve source units and report whether the source already uses the target."""
+    file_units = da.attrs.get("units")
+    declared = (
+        _parse_units(declared_units, name, target)
+        if declared_units is not None
+        else None
+    )
+    parsed = None
+    if isinstance(file_units, str) and file_units.strip():
+        parsed = _parse_units(
+            file_units, name, target, has_fallback=declared is not None
+        )
+        if parsed is not None and declared is not None and parsed != declared:
+            raise ValueError(
+                f"File units {file_units} conflict with declared units {declared_units}"
+            )
+    source = parsed if parsed is not None else declared
+    if source is None:
+        raise ValueError(f"Missing {name} units")
+    da = da.assign_attrs(units=file_units if parsed is not None else declared_units)
+    converted = convert_units_to(
+        da, target, context="hydro" if name == "pr" else "none"
+    )
+    return converted.rename(name).assign_attrs(units=target), source == units2pint(
+        target
+    )
+
+
+def _check_values(da: xr.DataArray, errors: dict[str, xr.DataArray]) -> None:
+    """Reduce all checks together, retaining station IDs for diagnostics."""
+    checks = xr.Dataset(
+        {
+            message: mask.any(dim=[dim for dim in mask.dims if dim != "station"])
+            for message, mask in errors.items()
+        }
+    ).compute()
+    for message in errors:
+        invalid = checks[message]
+        if not invalid.any():
+            continue
+        if "station" in da.dims:
+            stations = da["station"].isel(station=invalid).values
+            message += f" at stations {', '.join(map(str, stations))}"
+        raise ValueError(message)
 
 
 def standardize_precipitation(
     da: xr.DataArray, declared_units: str | None = None
 ) -> xr.DataArray:
     """Convert to mm d-1 and reject infinities and values below -0.01 mm d-1."""
-    file_units = da.attrs.get("units")
-    if not file_units and declared_units is None:
-        raise ValueError("Missing precipitation units")
-    declared = (
-        _parse_precipitation_units(declared_units) if declared_units is not None else None
-    )
-    if file_units:
-        parsed = _parse_precipitation_units(file_units, has_fallback=declared is not None)
-        if parsed is None:
-            file_units = None
-        elif declared is not None and parsed != declared:
-            raise ValueError(
-                f"File units {file_units} conflict with declared units {declared_units}"
-            )
-
-    da = da.assign_attrs(units=file_units or declared_units)
-    pr = convert_units_to(da, "mm d-1", context="hydro")
-    reduce_dims = [dim for dim in pr.dims if dim != "station"]
-    checks = xr.Dataset(
+    pr, _ = _convert_units(da, "pr", "mm d-1", declared_units)
+    _check_values(
+        pr,
         {
-            "infinite": (abs(pr) == np.inf).any(dim=reduce_dims),
-            "negative": (pr < -0.01).any(dim=reduce_dims),
-        }
-    ).compute()
-    for key, message in (
-        ("infinite", "Found infinite precipitation"),
-        ("negative", "Found negative precipitation below -0.01 mm d-1"),
-    ):
-        invalid = checks[key]
-        if not invalid.any():
-            continue
-        if "station" in pr.dims:
-            stations = pr["station"].isel(station=invalid).values
-            message += f" at stations {', '.join(map(str, stations))}"
-        raise ValueError(message)
-    return pr.clip(min=0).rename("pr").assign_attrs(units="mm d-1")
+            "Found infinite precipitation (pr)": abs(pr) == np.inf,
+            "Found negative precipitation (pr) below -0.01 mm d-1": pr < -0.01,
+        },
+    )
+    return pr.clip(min=0, keep_attrs=True)
+
+
+def standardize_temperature(
+    da: xr.DataArray, name: str, declared_units: str | None = None
+) -> xr.DataArray:
+    """Convert temperature to degC and check the range during reading."""
+    temp, _ = _convert_units(da, name, "degC", declared_units)
+    low, high = _TEMPERATURE_RANGE
+    _check_values(
+        temp,
+        {f"{name} outside {low} to {high} degC": (temp < low) | (temp > high)},
+    )
+    return validate_temperature_values(temp)
+
+
+def standardize_humidity(
+    da: xr.DataArray, declared_units: str | None = None
+) -> xr.DataArray:
+    """Convert humidity to percent and reject likely mislabeled fractions."""
+    hurs, is_percent = _convert_units(da, "hurs", "%", declared_units)
+    low, high = _HUMIDITY_RANGE
+    errors = {f"hurs outside {low} to {high}%": (hurs < low) | (hurs > high)}
+    if is_percent:
+        present = hurs.notnull().any(dim=[d for d in hurs.dims if d != "station"])
+        errors["hurs values never exceed 1.5% and may be fractions"] = (
+            present & ~(hurs > 1.5).any()
+        )
+    _check_values(hurs, errors)
+    return validate_humidity_values(hurs)
 
 
 def _validate_rain_block(values: np.ndarray) -> np.ndarray:
@@ -124,12 +182,12 @@ def _validate_range(
 
 def validate_temperature_values(da: xr.DataArray) -> xr.DataArray:
     """Reject temperatures outside -90 to 60 degC; lazy input raises when computed."""
-    return _validate_range(da, -90, 60, "temperature (degC)")
+    return _validate_range(da, *_TEMPERATURE_RANGE, "temperature (degC)")
 
 
 def validate_humidity_values(hurs: xr.DataArray) -> xr.DataArray:
     """Reject humidity outside 0 to 105% and lower 100-105% to 100%."""
-    checked = _validate_range(hurs, 0, 105, "relative humidity (%)")
+    checked = _validate_range(hurs, *_HUMIDITY_RANGE, "relative humidity (%)")
     return checked.clip(max=100, keep_attrs=True)
 
 

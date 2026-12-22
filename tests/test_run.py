@@ -86,8 +86,7 @@ def _csv_config_payload(
             "format": "csv",
             "path": "weather/",
             "metadata": "stations.csv",
-            "variable": "precip",
-            "units": "mm d-1",
+            "variables": {"pr": {"name": "precip", "units": "mm d-1"}},
         },
         "year_start_month": 1,
         "indices": indices
@@ -133,6 +132,13 @@ def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
     dates, values = _make_daily_rain("1981-01-01", "2012-12-31")
     _write_csv_dataset(tmp_path, dates, values)
     _write_netcdf_dataset(tmp_path / "precip.nc", dates, values)
+    xr.DataArray(
+        np.full_like(values, 0.75),
+        dims=("time", "station"),
+        coords={"time": dates, "station": [row[0] for row in STATIONS]},
+        name="rh",
+        attrs={"units": "1"},
+    ).to_netcdf(tmp_path / "humidity.nc", engine="h5netcdf")
 
     csv_cfg = _write_yaml(
         tmp_path / "csv.yaml",
@@ -141,7 +147,14 @@ def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
     nc_cfg = _write_yaml(
         tmp_path / "nc.yaml",
         {
-            "input": {"format": "netcdf", "path": "precip.nc", "variable": "precip"},
+            "input": {
+                "format": "netcdf",
+                "path": "precip.nc",
+                "variables": {
+                    "pr": {"name": "precip"},
+                    "hurs": {"name": "rh", "path": "humidity.nc"},
+                },
+            },
             "year_start_month": 1,
             "reference_period": [1981, 2010],
             "indices": [{"id": "rx5day"}, {"id": "spi", "scales": [1, 3]}],
@@ -153,6 +166,10 @@ def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
     nc_manifest = run(nc_cfg)
     assert csv_manifest == tmp_path.resolve() / "csv_out" / "manifest.json"
     assert nc_manifest == tmp_path.resolve() / "nc_out" / "manifest.json"
+    assert json.loads(nc_manifest.read_text(encoding="utf-8"))["input_paths"] == {
+        "pr": str(tmp_path.resolve() / "precip.nc"),
+        "hurs": str(tmp_path.resolve() / "humidity.nc"),
+    }
 
     csv_rx5_path = tmp_path / "csv_out" / "rx5day.csv"
     csv_spi_path = tmp_path / "csv_out" / "spi.csv"
@@ -200,7 +217,8 @@ def test_manifest_records_versions_and_reference(tmp_path: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     assert manifest["status"] == "ok"
-    assert manifest["input_path"] == str((tmp_path / "weather").resolve())
+    assert "input_path" not in manifest
+    assert manifest["input_paths"] == {"pr": str((tmp_path / "weather").resolve())}
     assert manifest["output_files"] == ["rx5day.csv", "spi.csv"]
     assert manifest["config"]["reference_period"] == [1981, 2010]
 
@@ -360,3 +378,18 @@ def test_run_returns_0_and_prints_manifest_path(
     assert Path(captured.out.strip()) == expected_manifest
     assert expected_manifest.is_file()
     assert captured.err == ""
+
+
+@pytest.mark.parametrize("reference", [None, [1981, 2010]])
+def test_temperature_only_run(tmp_path: Path, reference: list[int] | None) -> None:
+    _write_csv_dataset(tmp_path, pd.date_range("2001-01-01", periods=2), np.ones((2, 2)))
+    payload = _csv_config_payload(indices=[{"id": "txx"}], reference_period=reference)
+    payload["input"]["variables"] = {"tasmax": {"name": "precip", "units": "degC"}}
+    cfg = _write_yaml(tmp_path / "config.yaml", payload)
+    if reference is None:
+        with pytest.raises(NotImplementedError, match="txx"):
+            run(cfg)
+    else:
+        with pytest.raises(ValueError, match="1981"):
+            run(cfg)
+    assert not (tmp_path / "results").exists()

@@ -15,8 +15,7 @@ def _base_config() -> dict[str, Any]:
             "format": "csv",
             "path": "weather/",
             "metadata": "stations.csv",
-            "variable": "precip",
-            "units": "mm d-1",
+            "variables": {"pr": {"name": "precip", "units": "mm d-1"}},
         },
         "year_start_month": 1,
         "reference_period": [1981, 2010],
@@ -86,8 +85,7 @@ def test_duplicate_yaml_key_rejected(tmp_path: Path) -> None:
                 "  format: csv",
                 "  path: weather/",
                 "  metadata: stations.csv",
-                "  variable: precip",
-                "  units: mm d-1",
+                "  variables: {pr: {name: precip, units: mm d-1}}",
                 "year_start_month: 1",
                 "reference_period: [1981, 2010]",
                 "reference_period: [1991, 2020]",
@@ -130,8 +128,8 @@ def test_reference_period_under_30_years_rejected(tmp_path: Path) -> None:
         load_config(cfg_path)
 
 
-@pytest.mark.parametrize("missing_key", ["units", "metadata"])
-def test_csv_requires_units_and_metadata(tmp_path: Path, missing_key: str) -> None:
+@pytest.mark.parametrize("missing_key", ["path", "metadata", "variables"])
+def test_csv_requires_input_fields(tmp_path: Path, missing_key: str) -> None:
     data = _base_config()
     del data["input"][missing_key]
     cfg_path = _write_config(tmp_path, data)
@@ -139,8 +137,8 @@ def test_csv_requires_units_and_metadata(tmp_path: Path, missing_key: str) -> No
         load_config(cfg_path)
 
 
-@pytest.mark.parametrize("scale", [2, 24])
-def test_unsupported_scale_rejected(tmp_path: Path, scale: int) -> None:
+@pytest.mark.parametrize("scale", [2, 24, True, 3.0])
+def test_unsupported_scale_rejected(tmp_path: Path, scale: float) -> None:
     data = _base_config()
     data["indices"] = [{"id": "rx5day"}, {"id": "spi", "scales": [scale]}]
     cfg_path = _write_config(tmp_path, data)
@@ -161,13 +159,13 @@ def test_netcdf_without_units_and_metadata_loads(tmp_path: Path) -> None:
     data["input"] = {
         "format": "netcdf",
         "path": "precip.nc",
-        "variable": "pr",
+        "variables": {"pr": {"name": "pr"}},
     }
     cfg = load_config(_write_config(tmp_path, data))
     assert cfg.input.format == "netcdf"
     assert cfg.input.path == tmp_path.resolve() / "precip.nc"
     assert cfg.input.metadata is None
-    assert cfg.input.units is None
+    assert cfg.input.variables["pr"].units is None
 
 
 def test_year_start_month_defaults_to_one(tmp_path: Path) -> None:
@@ -177,8 +175,8 @@ def test_year_start_month_defaults_to_one(tmp_path: Path) -> None:
     assert cfg.year_start_month == 1
 
 
-@pytest.mark.parametrize("month", [0, 13])
-def test_invalid_year_start_month_rejected(tmp_path: Path, month: int) -> None:
+@pytest.mark.parametrize("month", [0, 13, True, 1.0])
+def test_invalid_year_start_month_rejected(tmp_path: Path, month: float) -> None:
     data = _base_config()
     data["year_start_month"] = month
     cfg_path = _write_config(tmp_path, data)
@@ -200,3 +198,131 @@ def test_spi_scales_six_and_twelve_load(tmp_path: Path) -> None:
     cfg = load_config(_write_config(tmp_path, data))
     assert isinstance(cfg.indices[0], SpiConfig)
     assert cfg.indices[0].scales == [6, 12]
+
+
+@pytest.mark.parametrize("year", [True, 1981.0])
+def test_reference_years_are_strict_integers(tmp_path: Path, year: float) -> None:
+    data = _base_config()
+    data["reference_period"] = [year, 2010]
+    with pytest.raises(ValidationError, match="reference_period"):
+        load_config(_write_config(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    ("variables", "error"),
+    [
+        ({}, "variables"),
+        ({"wind": {"name": "wind", "units": "m/s"}}, "wind"),
+        ({"tas": {"units": "K"}}, "name"),
+        ({"tas": {"name": "T", "units": "K", "extra": 1}}, "extra_forbidden"),
+        ({"tas": {"name": "T", "units": "K", "path": "t.csv"}}, "path"),
+        ({"tas": {"name": "T"}}, "units"),
+        ({"tas": {"name": "T", "units": "  "}}, "units"),
+    ],
+)
+def test_invalid_csv_variables(
+    tmp_path: Path, variables: dict[str, Any], error: str
+) -> None:
+    data = _base_config()
+    data["input"]["variables"] = variables
+    with pytest.raises(ValidationError, match=error):
+        load_config(_write_config(tmp_path, data))
+
+
+def test_old_input_keys_rejected(tmp_path: Path) -> None:
+    data = _base_config()
+    data["input"].update(variable="rain", units="mm/day")
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        load_config(_write_config(tmp_path, data))
+
+
+def test_netcdf_requires_a_path_for_each_variable(tmp_path: Path) -> None:
+    data = _base_config()
+    data["input"] = {
+        "format": "netcdf",
+        "variables": {"pr": {"name": "p", "path": "rain.nc"}, "tas": {"name": "T"}},
+    }
+    with pytest.raises(ValidationError, match="path"):
+        load_config(_write_config(tmp_path, data))
+    data["input"]["variables"]["tas"]["path"] = "temp.nc"
+    cfg = load_config(_write_config(tmp_path, data))
+    assert cfg.input.path is None
+    assert cfg.input.variables["tas"].path == tmp_path.resolve() / "temp.nc"
+
+
+@pytest.mark.parametrize(
+    ("index", "missing"),
+    [
+        ("txx", "tasmax"),
+        ("tnn", "tasmin"),
+        ("hot_days", "tasmax"),
+        ("dtr", "tasmax"),
+        ("dtr", "tasmin"),
+        ("tx90p", "tasmax"),
+        ("tn10p", "tasmin"),
+        ("hurs_mean", "hurs"),
+        ("vpd", "tas"),
+        ("vpd", "hurs"),
+        ("heat_index", "tas"),
+        ("heat_index", "hurs"),
+        ("rx5day", "pr"),
+        ("spi", "pr"),
+    ],
+)
+def test_index_requires_declared_variables(
+    tmp_path: Path, index: str, missing: str
+) -> None:
+    data = _base_config()
+    data["input"] = {
+        "format": "netcdf",
+        "path": "weather.nc",
+        "variables": {
+            name: {"name": name}
+            for name in ("pr", "tasmin", "tasmax", "tas", "hurs")
+            if name != missing
+        },
+    }
+    data["indices"] = [
+        {"id": index, "scales": [1]} if index == "spi" else {"id": index}
+    ]
+    with pytest.raises(ValidationError, match=rf"{index}.*{missing}"):
+        load_config(_write_config(tmp_path, data))
+
+
+@pytest.mark.parametrize(("index", "key"), [("tx90p", "tasmax"), ("tn10p", "tasmin")])
+def test_percentiles_need_reference(tmp_path: Path, index: str, key: str) -> None:
+    data = _base_config()
+    data["input"]["variables"][key] = {"name": "T", "units": "K"}
+    data["indices"] = [{"id": index}]
+    del data["reference_period"]
+    with pytest.raises(ValidationError, match=rf"{index}.*reference_period"):
+        load_config(_write_config(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    ("index", "default"), [("hot_days", 35.0), ("heat_index", 41.0)]
+)
+def test_index_thresholds(tmp_path: Path, index: str, default: float) -> None:
+    data = _base_config()
+    data["input"]["variables"] = {
+        "tasmax": {"name": "TX", "units": "K"},
+        "tas": {"name": "T", "units": "K"},
+        "hurs": {"name": "RH", "units": "%"},
+    }
+    data["indices"] = [{"id": index}]
+    cfg = load_config(_write_config(tmp_path, data))
+    assert cfg.indices[0].model_dump()["threshold"] == default
+    for value in (float("inf"), float("-inf"), float("nan")):
+        data["indices"] = [{"id": index, "threshold": value}]
+        with pytest.raises(ValidationError, match="threshold"):
+            load_config(_write_config(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    "index", ["txx", "tnn", "dtr", "tx90p", "tn10p", "hurs_mean", "vpd"]
+)
+def test_plain_indices_forbid_options(tmp_path: Path, index: str) -> None:
+    data = _base_config()
+    data["indices"] = [{"id": index, "threshold": 30}]
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        load_config(_write_config(tmp_path, data))

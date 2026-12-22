@@ -10,7 +10,7 @@ from typing import Any
 
 import xarray as xr
 
-from climflow.config import IndexConfig, RunConfig, Rx5dayConfig, load_config
+from climflow.config import IndexConfig, RunConfig, Rx5dayConfig, SpiConfig, load_config
 from climflow.indices.drought import calculate_spi
 from climflow.indices.precipitation import calculate_rx5day
 from climflow.quality import check_reference_coverage
@@ -60,15 +60,17 @@ def _write_result(dataset: xr.Dataset, path: Path, input_format: str) -> None:
 
 
 def _compute_index(
-    pr: xr.DataArray,
+    dataset: xr.Dataset,
     index: IndexConfig,
     cfg: RunConfig,
 ) -> xr.Dataset:
     if isinstance(index, Rx5dayConfig):
-        return calculate_rx5day(pr, year_start_month=cfg.year_start_month)
+        return calculate_rx5day(dataset["pr"], year_start_month=cfg.year_start_month)
+    if not isinstance(index, SpiConfig):
+        raise NotImplementedError(f"Index {index.id!r} is not implemented.")
     if cfg.reference_period is None:
         raise ValueError("Index 'spi' requires 'reference_period'.")
-    return calculate_spi(pr, index.scales, cfg.reference_period)
+    return calculate_spi(dataset["pr"], index.scales, cfg.reference_period)
 
 
 def _collect_versions() -> dict[str, str]:
@@ -86,7 +88,10 @@ def _write_manifest(
     manifest: dict[str, object] = {
         "status": "ok",
         "config": cfg.model_dump(mode="json"),
-        "input_path": str(cfg.input.path),
+        "input_paths": {
+            key: str(variable.path or cfg.input.path)
+            for key, variable in cfg.input.variables.items()
+        },
         "output_files": output_files,
         "versions": _collect_versions(),
     }
@@ -110,11 +115,10 @@ def run(config_path: Path) -> Path:
         output_files: list[str] = []
         extension = ".csv" if cfg.input.format == "csv" else ".nc"
         with read_dataset(cfg.input) as dataset:
-            pr = dataset["pr"]
             if cfg.reference_period is not None:
-                check_reference_coverage(pr, cfg.reference_period)
+                check_reference_coverage(dataset.time, cfg.reference_period)
             for index in cfg.indices:
-                result = _compute_index(pr, index, cfg)
+                result = _compute_index(dataset, index, cfg)
                 filename = f"{index.id}{extension}"
                 _write_result(result, staging_dir / filename, cfg.input.format)
                 output_files.append(filename)
