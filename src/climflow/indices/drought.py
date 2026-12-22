@@ -1,0 +1,103 @@
+"""Calculate monthly precipitation and the standardized precipitation index."""
+
+from collections.abc import Sequence
+
+import numpy as np
+import xarray as xr
+from climate_indices import compute
+from climate_indices.drought import indices as climate_indices
+
+from climflow.quality import calculate_valid_fraction
+
+
+def _calculate_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
+    fraction = calculate_valid_fraction(pr, "MS")
+    totals = pr.resample(time="MS").sum().where(fraction == 1)
+    return totals.assign_attrs(units="mm"), fraction
+
+
+def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
+    """Return rainfall in mm for complete calendar months and NaN otherwise."""
+    totals, _ = _calculate_monthly_rainfall(pr)
+    return totals
+
+
+def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
+    """Return a boolean array of length 12, True where SPI must be NaN.
+
+    reference_totals has shape (reference years, 12): accumulated rainfall in mm
+    per calendar month, NaN where the accumulation is incomplete.
+    """
+    # TODO(human)
+    return np.zeros(12, dtype=bool)
+
+
+def _standardize_series(
+    monthly: np.ndarray, scale: int, first_year: int, reference_period: tuple[int, int]
+) -> np.ndarray:
+    spi = climate_indices.spi(
+        monthly,
+        scale,
+        climate_indices.Distribution.gamma,
+        first_year,
+        *reference_period,
+        compute.Periodicity.monthly,
+    )
+    start, end = reference_period
+    accumulated = compute.sum_to_scale(monthly, scale)
+    reference = accumulated[(start - first_year) * 12 : (end + 1 - first_year) * 12]
+    unreliable = find_unreliable_months(reference.reshape(-1, 12))
+    spi[unreliable[np.arange(spi.size) % 12]] = np.nan
+    return spi
+
+
+def calculate_spi(
+    pr: xr.DataArray, scales: Sequence[int], reference_period: tuple[int, int]
+) -> xr.Dataset:
+    """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
+    start, end = reference_period
+    months = pr.time.dt.year * 12 + pr.time.dt.month
+    required = np.arange(start * 12 + 1, (end + 1) * 12 + 1)
+    if start > end or not np.isin(required, months.values).all():
+        raise ValueError(f"Data must cover every month of {start}-{end}")
+
+    totals, fraction = _calculate_monthly_rainfall(pr)
+    first_year = int(totals.time.dt.year[0])
+    padding = int(totals.time.dt.month[0]) - 1
+    if padding:
+        months_from_january = xr.date_range(
+            start=f"{first_year:04d}-01-01",
+            periods=totals.sizes["time"] + padding,
+            freq="MS",
+            calendar=pr.time.dt.calendar,
+            use_cftime=isinstance(pr.indexes["time"], xr.CFTimeIndex),
+        )
+        totals = totals.reindex(time=months_from_january)
+    if totals.chunks is not None:
+        totals = totals.chunk({"time": -1})
+        fraction = fraction.chunk({"time": -1})
+
+    days = fraction.time.dt.days_in_month
+    valid_days = (fraction * days).round()
+    result = xr.Dataset()
+    for scale in scales:
+        spi = xr.apply_ufunc(
+            _standardize_series,
+            totals,
+            kwargs={
+                "scale": scale,
+                "first_year": first_year,
+                "reference_period": reference_period,
+            },
+            input_core_dims=[["time"]],
+            output_core_dims=[["time"]],
+            vectorize=True,
+            dask="parallelized",
+            output_dtypes=[float],
+            keep_attrs=False,
+        )
+        spi = spi.isel(time=slice(padding, None)).transpose(*fraction.dims)
+        coverage = valid_days.rolling(time=scale).sum() / days.rolling(time=scale).sum()
+        result[f"spi_{scale}"] = spi.assign_attrs(units="1")
+        result[f"spi_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
+    return result
