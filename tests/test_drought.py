@@ -24,6 +24,16 @@ def pr() -> xr.DataArray:
     return create_rainfall("standard")
 
 
+def test_monthly_total_requires_units(pr: xr.DataArray) -> None:
+    with pytest.raises(ValueError, match="precipitation units"):
+        calculate_monthly_total(pr.drop_attrs())
+
+
+def test_spi_requires_units_before_reference_check(pr: xr.DataArray) -> None:
+    with pytest.raises(ValueError, match="precipitation units"):
+        calculate_spi(pr.drop_attrs(), [1], (1961, 1990))
+
+
 def test_matches_library(pr: xr.DataArray) -> None:
     actual = calculate_spi(pr, [1, 3], REFERENCE)
     totals = pr.resample(time="MS").sum()
@@ -96,13 +106,45 @@ def test_sparse_reference_is_nan(pr: xr.DataArray) -> None:
     assert np.isfinite(spi.isel(time=~july)).all()
 
 
+def test_reference_at_80_percent_is_kept(pr: xr.DataArray) -> None:
+    missing = (pr.time.dt.month == 7) & (pr.time.dt.year <= 1986)
+    spi = calculate_spi(pr.where(~missing), [1], REFERENCE).spi_1
+    july = spi.sel(time=spi.time.dt.month == 7)
+    assert july.sel(time=slice("1981", "1986")).isnull().all()
+    assert np.isfinite(july.sel(time=slice("1987", None))).all()
+
+
+def test_sparse_reference_is_nan_at_scale_3(pr: xr.DataArray) -> None:
+    missing = (pr.time.dt.month == 7) & (pr.time.dt.year <= 1987)
+    spi = calculate_spi(pr.where(~missing), [3], REFERENCE).spi_3
+    full = spi.isel(time=slice(2, None))
+    affected = full.time.dt.month.isin([7, 8, 9])
+    assert full.isel(time=affected).isnull().all()
+    assert np.isfinite(full.isel(time=~affected)).all()
+
+
 def test_record_starting_in_march(pr: xr.DataArray) -> None:
     march = pr.sel(time=slice("1981-03", None))
-    result = calculate_spi(march, [1, 3], (1982, 2011))
-    xr.testing.assert_equal(result.time, march.resample(time="MS").sum().time)
+    reference = (1982, 2011)
+    result = calculate_spi(march, [1, 3], reference)
+    totals = march.resample(time="MS").sum()
+    xr.testing.assert_equal(result.time, totals.time)
     assert np.isfinite(result.spi_1).all()
     assert result.spi_3.isel(time=slice(2)).isnull().all()
     assert np.isfinite(result.spi_3.isel(time=slice(2, None))).all()
+    padded = np.pad(totals.values, (2, 0), constant_values=np.nan)
+    for scale in (1, 3):
+        expected = climate_indices.spi(
+            padded,
+            scale,
+            climate_indices.Distribution.gamma,
+            1981,
+            *reference,
+            compute.Periodicity.monthly,
+        )
+        np.testing.assert_allclose(
+            result[f"spi_{scale}"], expected[2:], rtol=0, atol=1e-9
+        )
 
 
 def test_360_day_monthly_total() -> None:
@@ -135,7 +177,25 @@ def test_station_equals_single_series(pr: xr.DataArray) -> None:
         xr.testing.assert_allclose(result.isel(station=index), single)
 
 
+@pytest.mark.parametrize("use_dask", [False, True])
+def test_grid_with_ocean_cell(pr: xr.DataArray, use_dask: bool) -> None:
+    grid = xr.concat([xr.full_like(pr, np.nan), pr], dim="lon").expand_dims(lat=[0])
+    if use_dask:
+        grid = grid.chunk({"time": 3650, "lon": 1})
+    result = calculate_spi(grid, [1, 3], REFERENCE).compute()
+    for scale in (1, 3):
+        spi = result[f"spi_{scale}"]
+        assert spi.isel(lon=0).isnull().all()
+        assert np.isfinite(spi.isel(lon=1, time=slice(scale - 1, None))).all()
+
+
 def test_dask_equals_memory(pr: xr.DataArray) -> None:
-    lazy = calculate_spi(pr.chunk({"time": 3650}), [1, 3], REFERENCE)
+    stations = xr.concat([pr, pr.roll(time=90)], dim="station")
+    lazy = calculate_spi(
+        stations.chunk({"time": 3650, "station": 1}), [1, 3], REFERENCE
+    )
     assert lazy.spi_3.chunks is not None
-    xr.testing.assert_allclose(lazy.compute(), calculate_spi(pr, [1, 3], REFERENCE))
+    assert lazy.spi_3_valid_fraction.chunks is not None
+    xr.testing.assert_allclose(
+        lazy.compute(), calculate_spi(stations, [1, 3], REFERENCE)
+    )

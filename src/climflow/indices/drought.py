@@ -7,7 +7,7 @@ import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 
-from climflow.quality import calculate_valid_fraction
+from climflow.quality import calculate_valid_fraction, check_precipitation_units
 
 
 def _calculate_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
@@ -18,6 +18,7 @@ def _calculate_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.Data
 
 def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     """Return rainfall in mm for complete calendar months and NaN otherwise."""
+    check_precipitation_units(pr)
     totals, _ = _calculate_monthly_rainfall(pr)
     return totals
 
@@ -47,14 +48,14 @@ def _standardize_series(
     accumulated = compute.sum_to_scale(monthly, scale)
     reference = accumulated[(start - first_year) * 12 : (end + 1 - first_year) * 12]
     unreliable = find_unreliable_months(reference.reshape(-1, 12))
-    spi[unreliable[np.arange(spi.size) % 12]] = np.nan
-    return spi
+    return np.where(unreliable[np.arange(spi.size) % 12], np.nan, spi)
 
 
 def calculate_spi(
     pr: xr.DataArray, scales: Sequence[int], reference_period: tuple[int, int]
 ) -> xr.Dataset:
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
+    check_precipitation_units(pr)
     start, end = reference_period
     months = pr.time.dt.year * 12 + pr.time.dt.month
     required = np.arange(start * 12 + 1, (end + 1) * 12 + 1)
