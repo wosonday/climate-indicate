@@ -3,23 +3,20 @@
 import xarray as xr
 from xclim.core.units import convert_units_to, units2pint
 
-_YEAR_STARTS = {
-    f"YS-{month}"
-    for month in [
-        "JAN",
-        "FEB",
-        "MAR",
-        "APR",
-        "MAY",
-        "JUN",
-        "JUL",
-        "AUG",
-        "SEP",
-        "OCT",
-        "NOV",
-        "DEC",
-    ]
-}
+YEAR_START_FREQS = (
+    "YS-JAN",
+    "YS-FEB",
+    "YS-MAR",
+    "YS-APR",
+    "YS-MAY",
+    "YS-JUN",
+    "YS-JUL",
+    "YS-AUG",
+    "YS-SEP",
+    "YS-OCT",
+    "YS-NOV",
+    "YS-DEC",
+)
 
 
 def standardize_precipitation(
@@ -70,7 +67,7 @@ def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
 
 def calculate_valid_fraction(da: xr.DataArray, freq: str) -> xr.DataArray:
     """Count valid days as a fraction of each full calendar month or year."""
-    if freq != "MS" and freq not in _YEAR_STARTS:
+    if freq != "MS" and freq not in YEAR_START_FREQS:
         raise ValueError(f"Expected MS or YS-JAN through YS-DEC, got {freq}")
     valid = da.resample(time=freq).count().fillna(0)
     starts = valid.indexes["time"]
