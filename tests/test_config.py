@@ -326,3 +326,58 @@ def test_plain_indices_forbid_options(tmp_path: Path, index: str) -> None:
     data["indices"] = [{"id": index, "threshold": 30}]
     with pytest.raises(ValidationError, match="extra_forbidden"):
         load_config(_write_config(tmp_path, data))
+
+
+def _swat_config() -> dict[str, Any]:
+    data = _base_config()
+    data["input"] = {
+        "format": "swat",
+        "path": "TxtInOut/",
+        "reaches": {"outlet": 5},
+        "variables": {"q": {"name": "FLOW_OUTcms"}},
+    }
+    data["indices"] = [{"id": "q7min"}, {"id": "sri", "scales": [3]}]
+    return data
+
+
+def test_swat_input_is_accepted(tmp_path: Path) -> None:
+    cfg = load_config(_write_config(tmp_path, _swat_config()))
+    assert cfg.input.path == tmp_path.resolve() / "TxtInOut"
+    assert cfg.input.reaches == {"outlet": 5}
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"reaches": None}, "takes 'path' and 'reaches'"),
+        ({"path": None}, "takes 'path' and 'reaches'"),
+        ({"reaches": {}}, "at least 1"),
+        ({"reaches": {"outlet": "5"}}, "valid integer"),
+        ({"metadata": "stations.csv"}, "not 'metadata'"),
+        ({"variables": {"pr": {"name": "pr"}}}, "only the variable 'q'"),
+        ({"variables": {"q": {"name": "q", "path": "a"}}}, "cannot specify 'path'"),
+        ({"format": "netcdf"}, "only supported for SWAT"),
+    ],
+)
+def test_wrong_swat_input_is_rejected(
+    tmp_path: Path, changes: dict[str, Any], message: str
+) -> None:
+    data = _swat_config()
+    data["input"].update(changes)
+    with pytest.raises(ValidationError, match=message):
+        load_config(_write_config(tmp_path, data))
+
+
+def test_sri_requires_reference_period(tmp_path: Path) -> None:
+    data = _swat_config()
+    del data["reference_period"]
+    with pytest.raises(ValidationError, match="reference_period"):
+        load_config(_write_config(tmp_path, data))
+
+
+@pytest.mark.parametrize("exceedance", [[], [0], [100], [5, 5], [95, 5]])
+def test_wrong_exceedance_is_rejected(tmp_path: Path, exceedance: list[float]) -> None:
+    data = _swat_config()
+    data["indices"] = [{"id": "flow_duration", "exceedance": exceedance}]
+    with pytest.raises(ValidationError, match="exceedance"):
+        load_config(_write_config(tmp_path, data))

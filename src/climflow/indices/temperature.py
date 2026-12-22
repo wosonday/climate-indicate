@@ -6,26 +6,18 @@ import xarray as xr
 from xclim.core.calendar import percentile_doy
 
 from climflow.quality import (
-    YEAR_START_FREQS,
     align_exact,
     check_daily_axis,
     check_reference_coverage,
     check_units,
     count_missing_days,
+    get_year_start_freq,
     validate_temperature_values,
 )
 
 MAX_MISSING_DAYS_PER_YEAR = 15
 _PERCENTILE_MARGIN = 1e-6
 _MIN_THRESHOLD_COVERAGE = 0.8
-
-
-def _year_start_freq(year_start_month: int) -> str:
-    if not 1 <= year_start_month <= 12:
-        raise ValueError(
-            f"year_start_month must be between 1 and 12, got {year_start_month}"
-        )
-    return YEAR_START_FREQS[year_start_month - 1]
 
 
 def _prepare_temperature(da: xr.DataArray) -> xr.DataArray:
@@ -39,7 +31,7 @@ def _prepare_temperature(da: xr.DataArray) -> xr.DataArray:
 def calculate_txx(tasmax: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     """Compute annual maximum of daily maximum temperature and missing day count."""
     tasmax = _prepare_temperature(tasmax)
-    freq = _year_start_freq(year_start_month)
+    freq = get_year_start_freq(year_start_month)
     missing = count_missing_days(tasmax, freq)
     txx = (
         tasmax.resample(time=freq)
@@ -53,7 +45,7 @@ def calculate_txx(tasmax: xr.DataArray, year_start_month: int = 1) -> xr.Dataset
 def calculate_tnn(tasmin: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     """Compute annual minimum of daily minimum temperature and missing day count."""
     tasmin = _prepare_temperature(tasmin)
-    freq = _year_start_freq(year_start_month)
+    freq = get_year_start_freq(year_start_month)
     missing = count_missing_days(tasmin, freq)
     tnn = (
         tasmin.resample(time=freq)
@@ -70,7 +62,7 @@ def calculate_dtr(
     """Compute annual mean diurnal temperature range and missing day count."""
     tasmin = _prepare_temperature(tasmin)
     tasmax = _prepare_temperature(tasmax)
-    freq = _year_start_freq(year_start_month)
+    freq = get_year_start_freq(year_start_month)
     tasmin, tasmax = align_exact(tasmin, tasmax)
     daily_range = tasmax - tasmin
     valid_range = daily_range.where(daily_range >= 0)
@@ -89,7 +81,7 @@ def calculate_hot_days(
 ) -> xr.Dataset:
     """Compute annual count of days with tasmax at or above threshold."""
     tasmax = _prepare_temperature(tasmax)
-    freq = _year_start_freq(year_start_month)
+    freq = get_year_start_freq(year_start_month)
     missing = count_missing_days(tasmax, freq)
     hot_days = (
         (tasmax >= threshold)
@@ -135,7 +127,7 @@ def _calculate_percentile_exceedance(
     above: bool,
 ) -> tuple[xr.DataArray, xr.DataArray]:
     da = _prepare_temperature(da)
-    freq = _year_start_freq(year_start_month)
+    freq = get_year_start_freq(year_start_month)
     check_reference_coverage(da, reference_period)
     if da.chunks is not None:
         da = da.chunk({dim: -1 if dim == "time" else "auto" for dim in da.dims})

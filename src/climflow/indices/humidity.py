@@ -4,11 +4,11 @@ import xarray as xr
 from xclim import compute
 
 from climflow.quality import (
-    YEAR_START_FREQS,
     align_exact,
     check_daily_axis,
     check_units,
     count_missing_days,
+    get_year_start_freq,
     validate_hourly_summary,
     validate_humidity_values,
     validate_temperature_values,
@@ -119,11 +119,7 @@ def calculate_heat_index(
     of hourly Heat Index. It adds heat_index_hourly_* and does not change the rest.
     """
     tas, hurs = _prepare_temperature_humidity(tas, hurs)
-    if not 1 <= year_start_month <= 12:
-        raise ValueError(
-            f"year_start_month must be between 1 and 12, got {year_start_month}"
-        )
-    freq = YEAR_START_FREQS[year_start_month - 1]
+    freq = get_year_start_freq(year_start_month)
     missing_days = _count_pair_missing_days(tas, hurs, freq)
     daily = compute.heat_index(tas, hurs)
     result = _summarize_heat_index(daily, missing_days, threshold, freq, "heat_index")

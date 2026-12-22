@@ -3,10 +3,10 @@
 import xarray as xr
 
 from climflow.quality import (
-    YEAR_START_FREQS,
     calculate_valid_fraction,
     check_daily_axis,
     check_precipitation_units,
+    get_year_start_freq,
     validate_rain_values,
 )
 
@@ -20,11 +20,7 @@ def calculate_rx5day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     check_daily_axis(pr)
     check_precipitation_units(pr)
     pr = validate_rain_values(pr)
-    if not 1 <= year_start_month <= 12:
-        raise ValueError(
-            f"year_start_month must be between 1 and 12, got {year_start_month}"
-        )
-    freq = YEAR_START_FREQS[year_start_month - 1]
+    freq = get_year_start_freq(year_start_month)
     valid_fraction = calculate_valid_fraction(pr, freq)
     rx5day = (
         pr.rolling(time=5)
