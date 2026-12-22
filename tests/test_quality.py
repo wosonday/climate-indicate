@@ -5,6 +5,7 @@ import xarray as xr
 
 from climflow.quality import (
     calculate_valid_fraction,
+    check_reference_coverage,
     standardize_daily_time,
     standardize_precipitation,
 )
@@ -40,6 +41,19 @@ def test_declared_units_fill_missing_attribute() -> None:
     da = daily([1.0])
     del da.attrs["units"]
     assert standardize_precipitation(da, "mm d-1").values == pytest.approx([1.0])
+
+
+@pytest.mark.parametrize("units", ["var_unit", "mm/(day"])
+def test_declared_units_replace_unparseable_file_units(units: str) -> None:
+    da = daily([1 / 86400], units=units)
+    out = standardize_precipitation(da, "kg m-2 s-1")
+    assert out.values == pytest.approx([1.0])
+    assert out.attrs["units"] == "mm d-1"
+
+
+def test_unparseable_file_units_without_declaration_raise() -> None:
+    with pytest.raises(ValueError, match="var_unit"):
+        standardize_precipitation(daily([1.0], units="var_unit"))
 
 
 def test_missing_code_raises() -> None:
@@ -120,6 +134,18 @@ def test_valid_fraction_across_a_leap_year() -> None:
     da[da.time.dt.dayofyear == 60] = np.nan
     out = calculate_valid_fraction(da, "YS-JAN")
     assert out.values == pytest.approx([364 / 365, 365 / 366, 364 / 365])
+
+
+@pytest.mark.parametrize(
+    ("calendar", "end"),
+    [("standard", "2010-12-31"), ("noleap", "2010-12-31"), ("360_day", "2010-12-30")],
+)
+def test_exact_reference_coverage(calendar: str, end: str) -> None:
+    time = xr.date_range("1981-01-01", end, freq="D", calendar=calendar)
+    pr = xr.DataArray(np.ones(len(time)), dims="time", coords={"time": time})
+    check_reference_coverage(pr, (1981, 2010))
+    with pytest.raises(ValueError, match="1981.*2010"):
+        check_reference_coverage(pr.isel(time=slice(None, -1)), (1981, 2010))
 
 
 def test_valid_fraction_counts_days_outside_the_record() -> None:
