@@ -125,3 +125,14 @@ Trong thư mục `output.path`:
 - **Thời kỳ tham chiếu cố định:** phân phối Gamma của SPI chỉ được khớp trên `reference_period` đã khai báo và không được khớp lại trên giai đoạn tương lai. Dữ liệu đầu vào phải phủ đầy đủ từ ngày đầu tiên đến ngày cuối cùng của `reference_period`; nếu không, chương trình sẽ báo lỗi thay vì âm thầm dùng toàn bộ chuỗi.
 - **Dữ liệu thiếu:** ngày thiếu luôn được biểu diễn bằng `NaN`, tuyệt đối không thay bằng `0`. Tổng mưa tháng chỉ được tính khi tháng có đủ 100% số ngày hợp lệ; nếu thiếu dù chỉ một ngày, tổng tháng đó là `NaN` và kéo theo các cửa sổ tích lũy SPI chứa tháng đó là `NaN`. Với từng trạm hoặc ô lưới, nếu một tháng lịch có ít hơn **80%** số năm hợp lệ trong thời kỳ tham chiếu thì toàn bộ chuỗi SPI của tháng lịch đó được đặt là `NaN`.
 - **Tháng khô:** nếu tổng mưa tích lũy trong thời kỳ tham chiếu của một tháng lịch đều bằng `0` (tháng hoàn toàn không mưa trong thời kỳ chuẩn), giá trị SPI của tháng lịch đó được đặt là `NaN` thay vì giá trị cực trị `-3.09` của thư viện gốc, tránh báo nhầm hạn hán cực đoan cho mùa vốn khô hạn bình thường.
+
+## Lấy độ ẩm từ ERA5-Land
+
+```bash
+uv run --script scripts/fetch_era5_humidity.py LUOI.nc TEN_BIEN data/era5 1980 2014
+```
+
+- Cần khóa CDS trong `~/.cdsapirc` và đã chấp nhận giấy phép của bộ `reanalysis-era5-land-timeseries`.
+- `LUOI.nc` là lưới 0,1 độ; script chỉ tải các ô 1 độ có số liệu. Kết quả nằm trên đúng lưới đó.
+- Kết quả theo ngày, giờ Việt Nam: `tas`, `hurs`, `vpd` là trung bình của 24 giá trị giờ; `heat_index` là giờ cao nhất.
+- Không chạy hai bản cùng lúc: ECMWF yêu cầu gửi tuần tự. Bị ngắt thì chạy lại, các ô đã xong được giữ nguyên.
