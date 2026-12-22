@@ -1,8 +1,7 @@
 """Run configuration schema and YAML loader."""
 
-import os
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -94,13 +93,33 @@ class RunConfig(BaseModel):
         return self
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """YAML SafeLoader that rejects duplicate mapping keys."""
+
+    def construct_mapping(
+        self,
+        node: yaml.MappingNode,
+        deep: bool = False,
+    ) -> dict[Any, Any]:
+        mapping: dict[Any, Any] = {}
+        for key_node, value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in mapping:
+                raise ValueError(f"Duplicate YAML key: {key}")
+            mapping[key] = self.construct_object(value_node, deep=deep)
+        return mapping
+
+
 def _resolve_path(raw_path: Path, base_dir: Path) -> Path:
-    return Path(os.path.normpath(base_dir / raw_path))
+    return (base_dir / raw_path).resolve()
 
 
 def load_config(path: Path) -> RunConfig:
     """Load, validate, and resolve paths in a YAML run configuration file."""
-    raw: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw: object = yaml.load(
+        path.read_text(encoding="utf-8"),
+        Loader=_UniqueKeyLoader,
+    )
     if not isinstance(raw, dict):
         raise ValueError("Configuration file must contain a YAML mapping.")
 
