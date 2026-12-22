@@ -127,6 +127,8 @@ def find_cells_with_data(values: xr.DataArray) -> xr.DataArray:
     for name in ("lat", "lon"):
         if name not in values.coords:
             raise ValueError(f"the grid has no {name!r} coordinate")
+        if (np.abs(np.diff(get_tenths(values[name]))) != 1).any():
+            raise ValueError(f"{name} must have a cell every 0.1 degree")
     found = xr.zeros_like(values.isel(time=0, drop=True), dtype=bool).load()
     for start in range(0, values.sizes["time"], 1000):
         found |= values.isel(time=slice(start, start + 1000)).notnull().any("time")
@@ -135,6 +137,8 @@ def find_cells_with_data(values: xr.DataArray) -> xr.DataArray:
 
 def find_tiles(cells: xr.DataArray) -> list[Tile]:
     """List the smallest boxes that hold the marked cells of each 1 degree square."""
+    if not cells.any():
+        raise ValueError("the grid variable has no data")
     rows, columns = np.nonzero(cells.transpose("lat", "lon").values)
     lat, lon = get_tenths(cells.lat)[rows], get_tenths(cells.lon)[columns]
     tiles = []
@@ -172,8 +176,7 @@ def check_saved_tile(path: Path, tile: Tile, years: tuple[int, int]) -> None:
     days = np.arange(f"{years[0]}-01-01", f"{years[1] + 1}-01-01", dtype="datetime64[D]")
     with xr.open_dataset(path, engine="h5netcdf") as data:
         check_cells(data, tile)
-        # Tiles written before the attribute existed used method 1.
-        same_method = data.attrs.get("method", 1) == METHOD
+        same_method = data.attrs.get("method") == METHOD
         same_units = all(data[name].attrs["units"] == UNITS[name] for name in UNITS)
         if not (same_method and same_units and np.array_equal(data.time.values, days)):
             raise ValueError(f"{path} is from another version; delete it to download again")

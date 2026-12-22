@@ -86,7 +86,7 @@ def test_tiles_are_placed_on_the_grid(tmp_path: Path) -> None:
     for path, tile in zip(paths, tiles, strict=True):
         write_tile(path, tile)
     target = tmp_path / "merged.nc"
-    era5.merge_tiles(paths, cells, target)
+    era5.merge_tiles(paths, cells.transpose("lon", "lat"), target)
     with xr.open_dataset(target, engine="h5netcdf") as merged:
         assert set(merged.data_vars) == set(era5.UNITS)
         np.testing.assert_array_equal(merged.hurs[0].notnull(), cells)
@@ -228,7 +228,7 @@ def test_saved_tile_must_fit_the_run(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="lon differs"):
         era5.check_saved_tile(path, tile._replace(east=1011), (2001, 2001))
     old = tmp_path / "old.nc"
-    days.assign_attrs(method=era5.METHOD - 1).to_netcdf(old, engine="h5netcdf")
+    days.drop_attrs(deep=False).to_netcdf(old, engine="h5netcdf")
     with pytest.raises(ValueError, match="another version"):
         era5.check_saved_tile(old, tile, (2001, 2001))
 
@@ -237,6 +237,16 @@ def test_grid_needs_coordinates_and_small_integers_do_not_overflow() -> None:
     values = xr.DataArray(np.ones((1, 1, 1)), dims=("time", "lat", "lon"))
     with pytest.raises(ValueError, match="no 'lat' coordinate"):
         era5.find_cells_with_data(values)
+    with pytest.raises(ValueError, match="every 0.1 degree"):
+        era5.find_cells_with_data(
+            xr.DataArray(
+                np.ones((1, 1, 2)),
+                dims=("time", "lat", "lon"),
+                coords={"lat": [8.9], "lon": [101.0, 101.2]},
+            )
+        )
+    with pytest.raises(ValueError, match="no data"):
+        era5.find_tiles(create_grid() & False)
     lon = xr.DataArray(np.array([106], "int8"), dims="lon", name="lon")
     assert era5.get_tenths(lon).tolist() == [1060]
 
