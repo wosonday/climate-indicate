@@ -121,6 +121,20 @@ def test_repeated_reach_raises(swat: Path) -> None:
         read_swat_reaches(swat, {"a": 2}, "FLOW_OUTcms")
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (b"REACH    1        0   100", b"REACH    2        0   100", "order"),
+        (b"REACH    2        0   100", b"REACH    2        0   101", "do not match"),
+    ],
+)
+def test_one_wrong_row_raises(swat: Path, old: bytes, new: bytes, message: str) -> None:
+    path = swat / "output.rch"
+    path.write_bytes(path.read_bytes().replace(old, new, 1))
+    with pytest.raises(ValueError, match=message):
+        read_swat_reaches(swat, {"a": 1}, "FLOW_OUTcms")
+
+
 def test_unknown_reach_or_column_raises(swat: Path) -> None:
     with pytest.raises(ValueError, match="no reach 3"):
         read_swat_reaches(swat, {"a": 3}, "FLOW_OUTcms")

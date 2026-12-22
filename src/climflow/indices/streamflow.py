@@ -16,14 +16,14 @@ from climflow.quality import (
 MAX_MISSING_DAYS_PER_YEAR = 15
 MIN_VALID_SHARE = 0.8
 BLOCK_DAYS = 5
-TURNING_FACTOR = 0.9
+TURNING_FACTOR = 0.9 * (1 - 1e-9)  # the margin keeps ties in spite of rounding
 MAX_UNDEFINED_PERCENT = 10
 
 
 def _prepare_discharge(q: xr.DataArray) -> xr.DataArray:
     check_daily_axis(q)
     check_units(q, "m3 s-1")
-    return validate_discharge_values(q)
+    return validate_discharge_values(q).astype(float)
 
 
 def _gather_time(q: xr.DataArray) -> xr.DataArray:
@@ -150,7 +150,7 @@ def calculate_bfi(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     q = _gather_time(q)
     base = xr.apply_ufunc(
         separate_base_flow,
-        q.astype(float),
+        q,
         input_core_dims=[["time"]],
         output_core_dims=[["time"]],
         vectorize=True,

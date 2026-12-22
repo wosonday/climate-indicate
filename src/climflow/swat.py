@@ -12,6 +12,7 @@ import xarray as xr
 _REACH, _DAY = (5, 10), (19, 25)
 _FLOW_COLUMNS = {"FLOW_INcms": (37, 49), "FLOW_OUTcms": (49, 61)}
 _HEADER = b"       RCH      GIS   MON     AREAkm2  FLOW_INcms FLOW_OUTcms"
+MAX_REACHES = 100_000
 
 
 def _read_settings(path: Path) -> dict[str, int]:
@@ -78,7 +79,7 @@ def read_swat_reaches(
     """Read one flow column (m3 s-1) for named reaches of a SWAT run folder.
 
     output.rch has the day of the year but not the year. The years come from
-    file.cio, and every row of the chosen reaches must agree with that calendar.
+    file.cio, and every row must agree with that calendar.
     """
     if column not in _FLOW_COLUMNS:
         raise ValueError(f"SWAT column must be one of {', '.join(_FLOW_COLUMNS)}")
@@ -86,7 +87,7 @@ def read_swat_reaches(
     time = _build_time_axis(_read_settings(settings_path), settings_path)
     rows = _map_rows(path)
     # Rows repeat the same list of reaches every day.
-    opening = _parse_column(rows[:10_000], _REACH, int)
+    opening = _parse_column(rows[:MAX_REACHES], _REACH, int)
     repeats = np.flatnonzero(opening == opening[0])
     numbers = opening[: repeats[1]] if repeats.size > 1 else opening
     if np.unique(numbers).size != numbers.size:
@@ -96,15 +97,16 @@ def read_swat_reaches(
             f"{path}: {len(rows) / numbers.size:g} days, but file.cio gives {len(time)}"
             f" ({time[0]:%Y-%m-%d} to {time[-1]:%Y-%m-%d})"
         )
+    if (_parse_column(rows, _REACH, int).reshape(len(time), -1) != numbers).any():
+        raise ValueError(f"{path}: the order of the reaches changes")
+    days = _parse_column(rows, _DAY, int).reshape(len(time), -1)
+    if (days != time.day_of_year.to_numpy()[:, None]).any():
+        raise ValueError(f"{path}: days do not match the years in file.cio")
     series = {}
     for name, reach in reaches.items():
         if reach not in numbers:
             raise ValueError(f"{path}: no reach {reach}")
         chosen = rows[numbers.tolist().index(reach) :: numbers.size]
-        if (_parse_column(chosen, _REACH, int) != reach).any():
-            raise ValueError(f"{path}: the order of the reaches changes")
-        if not np.array_equal(_parse_column(chosen, _DAY, int), time.day_of_year):
-            raise ValueError(f"{path}: days do not match the years in file.cio")
         series[name] = _parse_column(chosen, _FLOW_COLUMNS[column], float)
     return xr.DataArray(
         np.column_stack(list(series.values())),

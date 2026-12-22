@@ -207,6 +207,29 @@ def test_bfi_accepts_exactly_ten_percent_undefined() -> None:
     result = calculate_bfi(q)
     assert result.bfi_undefined_days.item() == 36
     assert result.bfi.notnull().item()
+    q[349:355] = 11  # the last turning point moves away from the end
+    q[350:] = 11
+    q[354] = np.nan
+    result = calculate_bfi(q)
+    assert result.bfi_undefined_days.item() > 36
+    assert result.bfi_missing_days.item() == 2
+    assert result.bfi.isnull().item()
+
+
+def test_scaling_the_flow_does_not_change_bfi() -> None:
+    q = _series(np.tile(np.repeat([11.7, 13.0], 5), 73))
+    first, second = calculate_bfi(q), calculate_bfi((10 * q).assign_attrs(q.attrs))
+    xr.testing.assert_allclose(first, second)
+    np.testing.assert_array_equal(first.bfi_undefined_days, second.bfi_undefined_days)
+
+
+def test_small_float32_changes_survive_monthly_sums() -> None:
+    q = _random_flow()
+    q[:] = 100 + 0.002 * (q.time.dt.year - 1981)
+    expected = _sri(q).sri_1
+    single = q.astype("float32")
+    np.testing.assert_allclose(_sri(single).sri_1, expected, atol=0.01)
+    np.testing.assert_allclose(_sri(single.chunk(time=16)).sri_1, expected, atol=0.01)
 
 
 @pytest.mark.parametrize("calculate", YEARLY)
@@ -223,7 +246,9 @@ def _reject_compute(_graph: object) -> None:
 
 
 @pytest.mark.parametrize("calculate", [calculate_q95, calculate_bfi, _flow_duration])
-def test_large_grid_stays_lazy_with_bounded_chunks(calculate: Yearly) -> None:
+def test_large_grid_stays_lazy_with_bounded_chunks(
+    calculate: Yearly, monkeypatch: pytest.MonkeyPatch
+) -> None:
     time = xr.date_range("1981-01-01", "1990-12-31", freq="D")
     grid = xr.DataArray(
         da.ones((time.size, 1000, 1000), chunks=(200, 1000, 1000)),
@@ -231,13 +256,20 @@ def test_large_grid_stays_lazy_with_bounded_chunks(calculate: Yearly) -> None:
         dims=("time", "lat", "lon"),
         attrs={"units": "m3 s-1"},
     )
+    gathered = []
+
+    def record(q: xr.DataArray) -> xr.DataArray:
+        gathered.append(_gather_time(q))
+        return gathered[-1]
+
+    monkeypatch.setattr("climflow.indices.streamflow._gather_time", record)
     with Callback(start=_reject_compute):
         result = calculate(grid)
     assert all(data.chunks is not None for data in result.data_vars.values())
-    gathered = _gather_time(grid)
-    assert gathered.chunks is not None
-    assert gathered.chunksizes["time"] == (time.size,)
-    assert max(prod(block) for block in product(*gathered.chunks)) * 8 <= 256 * 1024**2
+    chunks = gathered[0].chunks
+    assert chunks is not None
+    assert chunks[0] == (time.size,)
+    assert max(prod(block) for block in product(*chunks)) * 8 <= 256 * 1024**2
 
 
 def test_bfi_is_ratio_of_volumes() -> None:

@@ -19,6 +19,8 @@ from climflow.quality import (
 
 
 def _calculate_monthly_sums(daily: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
+    # Float32 sums depend on the chunks and lose small differences between years.
+    daily = daily.astype(float)
     fraction = calculate_valid_fraction(daily, "MS")
     return daily.resample(time="MS").sum().where(fraction == 1), fraction
 
