@@ -149,9 +149,10 @@ def test_csv_duplicate_date_raises(csv_config: InputConfig) -> None:
         read_dataset(csv_config)
 
 
-def test_csv_text_value_raises(csv_config: InputConfig) -> None:
+@pytest.mark.parametrize("value", ["abc", "True"])
+def test_csv_text_value_raises(csv_config: InputConfig, value: str) -> None:
     path = csv_config.path / "007.csv"
-    path.write_text("date,rain\n2001-01-01,abc\n", encoding="utf-8")
+    path.write_text(f"date,rain\n2001-01-01,{value}\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"007\.csv"):
         read_dataset(csv_config)
     path.write_text("date,rain\n2001-01-01,\n", encoding="utf-8")

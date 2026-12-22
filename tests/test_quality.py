@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+from dask.callbacks import Callback
 
 from climflow.quality import (
     calculate_valid_fraction,
@@ -56,6 +57,33 @@ def test_unparseable_file_units_without_declaration_raise() -> None:
         standardize_precipitation(daily([1.0], units="var_unit"))
 
 
+@pytest.mark.parametrize("units", ["var_unit", "mm/(day", "mm", "degC"])
+def test_invalid_declared_units_raise(units: str) -> None:
+    with pytest.raises(ValueError, match="units") as error:
+        standardize_precipitation(daily([1.0]).drop_attrs(), units)
+    assert units in str(error.value)
+
+
+@pytest.mark.parametrize("units", ["mm", "degC"])
+@pytest.mark.parametrize("declared", [None, "mm d-1"])
+def test_wrong_file_dimension_raises(units: str, declared: str | None) -> None:
+    with pytest.raises(ValueError, match=units):
+        standardize_precipitation(daily([1.0], units=units), declared)
+
+
+@pytest.mark.parametrize("value", [np.inf, -np.inf])
+def test_infinite_precipitation_names_affected_stations(value: float) -> None:
+    pr = xr.DataArray(
+        [[np.nan, value, value]],
+        dims=("time", "station"),
+        coords={"station": ["ST01", "ST02", "ST03"]},
+        attrs={"units": "mm d-1"},
+    ).chunk(station=1)
+    with pytest.raises(ValueError, match="infinite.*ST02.*ST03") as error:
+        standardize_precipitation(pr)
+    assert "ST01" not in str(error.value)
+
+
 def test_missing_code_raises() -> None:
     with pytest.raises(ValueError, match="negative"):
         standardize_precipitation(daily([1.0, -99.0]))
@@ -86,7 +114,10 @@ def test_negative_flux_is_detected_after_conversion() -> None:
 
 def test_standardized_precipitation_stays_lazy() -> None:
     da = daily([1 / 86400, 0.0], units="kg m-2 s-1").chunk(time=1)
-    out = standardize_precipitation(da)
+    computations: list[object] = []
+    with Callback(start=computations.append):
+        out = standardize_precipitation(da)
+    assert len(computations) == 1
     assert out.chunks is not None
     assert out.values == pytest.approx([1.0, 0.0])
 
@@ -131,8 +162,10 @@ def test_unsorted_noleap_noons_become_midnights() -> None:
 
 def test_valid_fraction_across_a_leap_year() -> None:
     da = daily(np.ones(365 + 366 + 365), start="1999-01-01")
+    da.attrs["long_name"] = "Daily precipitation"
     da[da.time.dt.dayofyear == 60] = np.nan
     out = calculate_valid_fraction(da, "YS-JAN")
+    assert out.attrs == {"units": "1"}
     assert out.values == pytest.approx([364 / 365, 365 / 366, 364 / 365])
 
 

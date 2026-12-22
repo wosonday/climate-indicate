@@ -1,8 +1,12 @@
 """Normalize precipitation and measure daily data coverage."""
 
+from datetime import timedelta
 from tokenize import TokenError
 
+import numpy as np
+import pandas as pd
 import xarray as xr
+from pint import Unit
 from pint.errors import PintError
 from xclim.core.units import convert_units_to, units2pint
 
@@ -22,40 +26,69 @@ YEAR_START_FREQS = (
 )
 
 
+def _parse_precipitation_units(
+    units: str, *, has_fallback: bool = False
+) -> Unit | None:
+    try:  # boundary: parse
+        parsed = units2pint(units)
+    except (PintError, ValueError, TokenError, NotImplementedError) as error:
+        if has_fallback:
+            return None
+        raise ValueError(f"Invalid precipitation units {units!r}") from error
+    if not parsed.is_compatible_with(units2pint("mm d-1"), "hydro"):
+        raise ValueError(f"Invalid precipitation units {units!r}")
+    return parsed
+
+
 def standardize_precipitation(
     da: xr.DataArray, declared_units: str | None = None
 ) -> xr.DataArray:
-    """Convert precipitation to mm d-1 and reject values below -0.01 mm d-1."""
+    """Convert to mm d-1 and reject infinities and values below -0.01 mm d-1."""
     file_units = da.attrs.get("units")
-    if not file_units and not declared_units:
+    if not file_units and declared_units is None:
         raise ValueError("Missing precipitation units")
+    declared = (
+        _parse_precipitation_units(declared_units) if declared_units is not None else None
+    )
     if file_units:
-        try:  # boundary: parse
-            parsed = units2pint(file_units)
-        except (PintError, ValueError, TokenError, NotImplementedError) as error:
-            if not declared_units:
-                raise ValueError(
-                    f"Invalid precipitation units {file_units!r}"
-                ) from error
+        parsed = _parse_precipitation_units(file_units, has_fallback=declared is not None)
+        if parsed is None:
             file_units = None
-        else:
-            if declared_units and parsed != units2pint(declared_units):
-                raise ValueError(
-                    f"File units {file_units} conflict with declared units "
-                    f"{declared_units}"
-                )
+        elif declared is not None and parsed != declared:
+            raise ValueError(
+                f"File units {file_units} conflict with declared units {declared_units}"
+            )
 
     da = da.assign_attrs(units=file_units or declared_units)
     pr = convert_units_to(da, "mm d-1", context="hydro")
     reduce_dims = [dim for dim in pr.dims if dim != "station"]
-    invalid = (pr < -0.01).any(dim=reduce_dims).compute()
-    if invalid.any():
-        message = "Found negative precipitation below -0.01 mm d-1"
+    checks = xr.Dataset(
+        {
+            "infinite": (abs(pr) == np.inf).any(dim=reduce_dims),
+            "negative": (pr < -0.01).any(dim=reduce_dims),
+        }
+    ).compute()
+    for key, message in (
+        ("infinite", "Found infinite precipitation"),
+        ("negative", "Found negative precipitation below -0.01 mm d-1"),
+    ):
+        invalid = checks[key]
+        if not invalid.any():
+            continue
         if "station" in pr.dims:
             stations = pr["station"].isel(station=invalid).values
             message += f" at stations {', '.join(map(str, stations))}"
         raise ValueError(message)
     return pr.clip(min=0).rename("pr").assign_attrs(units="mm d-1")
+
+
+def check_daily_axis(pr: xr.DataArray) -> None:
+    """Require consecutive daily timestamps in the source calendar."""
+    dates = pr.indexes.get("time")
+    if not isinstance(dates, (pd.DatetimeIndex, xr.CFTimeIndex)) or not np.all(
+        (dates[1:] - dates[:-1]) == timedelta(days=1)
+    ):
+        raise ValueError("Expected a continuous daily time axis")
 
 
 def check_precipitation_units(pr: xr.DataArray) -> None:
@@ -114,4 +147,6 @@ def calculate_valid_fraction(da: xr.DataArray, freq: str) -> xr.DataArray:
         use_cftime=isinstance(starts, xr.CFTimeIndex),
     )
     expected = xr.DataArray(edges, dims="time").diff("time", label="lower").dt.days
-    return valid / expected
+    fraction = valid / expected
+    fraction.attrs = {"units": "1"}
+    return fraction
