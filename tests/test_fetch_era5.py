@@ -95,7 +95,13 @@ def test_tiles_are_placed_on_the_grid(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "value"), [("highest_hourly_hurs", 112.1), ("highest_hourly_tas", 61.0)]
+    ("name", "value"),
+    [
+        ("highest_hourly_hurs", 112.1),
+        ("highest_hourly_tas", 61.0),
+        ("lowest_hourly_tas", -91.0),
+        ("highest_hourly_hurs", np.nan),
+    ],
 )
 def test_impossible_hours_stop_the_merge(
     tmp_path: Path, name: str, value: float
@@ -152,3 +158,15 @@ def test_heat_index_has_the_weather_service_adjustments(
     tas = xr.DataArray((fahrenheit - 32) / 1.8)
     actual = era5.calculate_hourly_heat_index(tas, xr.DataArray(float(hurs)))
     assert actual.item() == pytest.approx(expected, abs=1e-6)
+
+
+def test_tile_in_the_sea_stays_missing(tmp_path: Path) -> None:
+    sea = era5.aggregate_to_days(
+        hourly(np.full(SIZE, np.nan), np.full(SIZE, np.nan)), 2001, 2001
+    )
+    sea = sea.expand_dims(lat=[8.9], lon=[101.0])
+    path = tmp_path / "sea.nc"
+    sea.to_netcdf(path, engine="h5netcdf")
+    era5.merge_tiles([path], create_grid(), tmp_path / "merged.nc")
+    with xr.open_dataset(tmp_path / "merged.nc", engine="h5netcdf") as merged:
+        assert merged.hurs.isnull().all()

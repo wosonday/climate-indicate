@@ -203,10 +203,13 @@ def merge_tiles(paths: list[Path], cells: xr.DataArray, target: Path) -> None:
         for path, tile in zip(paths, tiles, strict=True):
             if not tile.time.equals(tiles[0].time):
                 raise ValueError(f"{path.name}: days differ from the first tile")
+            if all(np.isnan(tile.attrs[name]) for name in LIMITS):
+                print(f"{path.name}: no ERA5-Land data, probably sea")
+                continue
             for name, (low, high) in LIMITS.items():
-                if not low <= tile.attrs[name] <= high:
-                    value = tile.attrs[name]
-                    raise ValueError(f"{path.name}: {name} is {value:g}, limit {high}")
+                value = tile.attrs[name]
+                if not low <= value <= high:
+                    raise ValueError(f"{path.name}: {name} {value:g} not in {low}..{high}")
         # One variable at a time: the whole grid is large.
         for name, units in UNITS.items():
             values = np.full((tiles[0].sizes["time"], *cells.shape), np.nan, "float32")
