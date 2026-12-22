@@ -1,0 +1,129 @@
+"""End-to-end run of every index from CSV and from one NetCDF file per variable."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+import yaml
+
+from climflow.config import INDEX_VARIABLES
+from climflow.runner import run
+
+STATIONS = ["007", "ST02"]
+UNITS = {"pr": "mm d-1", "tasmax": "degC", "tasmin": "degC", "tas": "degC", "hurs": "%"}
+OPTIONS: dict[str, dict[str, Any]] = {
+    "spi": {"scales": [1, 3]},
+    "hot_days": {"threshold": 33.0},
+    "heat_index": {"threshold": 38.0},
+}
+
+
+def _create_weather() -> xr.Dataset:
+    time = pd.date_range("1981-01-01", "2012-12-31", freq="D")
+    rng = np.random.default_rng(3)
+    shape = (time.size, len(STATIONS))
+    season = 5 * np.sin(2 * np.pi * (time.dayofyear.to_numpy() - 100) / 365.25)
+    tas = 26 + season[:, None] + rng.normal(0, 1.5, shape)
+    values = {
+        "pr": rng.gamma(2, 3, shape),
+        "tasmax": tas + rng.uniform(3, 7, shape),
+        "tasmin": tas - rng.uniform(2, 6, shape),
+        "tas": tas,
+        "hurs": rng.uniform(55, 95, shape),
+    }
+    return xr.Dataset(
+        {
+            name: (("time", "station"), data, {"units": UNITS[name]})
+            for name, data in values.items()
+        },
+        coords={"time": time, "station": STATIONS},
+    )
+
+
+def _run(folder: Path, name: str, inputs: dict[str, Any]) -> Path:
+    payload = {
+        "input": inputs,
+        "year_start_month": 5,
+        "reference_period": [1981, 2010],
+        "indices": [{"id": i, **OPTIONS.get(i, {})} for i in INDEX_VARIABLES],
+        "output": {"path": name},
+    }
+    config = folder / f"{name}.yaml"
+    config.write_text(yaml.safe_dump(payload), encoding="utf-8")
+    return run(config)
+
+
+@pytest.fixture(scope="module")
+def results(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    folder = tmp_path_factory.mktemp("all")
+    weather = _create_weather()
+    (folder / "csv").mkdir()
+    for station in STATIONS:
+        frame = weather.sel(station=station, drop=True).to_dataframe()
+        frame.to_csv(folder / "csv" / f"{station}.csv", index_label="date")
+    pd.DataFrame(
+        {"id": STATIONS, "name": ["Hue", "Hanoi"], "lat": [16.5, 21], "lon": [107, 105]}
+    ).to_csv(folder / "stations.csv", index=False)
+    for name in UNITS:
+        weather[[name]].to_netcdf(folder / f"{name}.nc", engine="h5netcdf")
+
+    from_csv = _run(
+        folder,
+        "from_csv",
+        {
+            "format": "csv",
+            "path": "csv",
+            "metadata": "stations.csv",
+            "variables": {n: {"name": n, "units": u} for n, u in UNITS.items()},
+        },
+    )
+    from_netcdf = _run(
+        folder,
+        "from_netcdf",
+        {
+            "format": "netcdf",
+            "variables": {n: {"name": n, "path": f"{n}.nc"} for n in UNITS},
+        },
+    )
+    return from_csv.parent, from_netcdf.parent
+
+
+@pytest.mark.parametrize("index_id", list(INDEX_VARIABLES))
+def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
+    csv_folder, netcdf_folder = results
+    table = pd.read_csv(
+        csv_folder / f"{index_id}.csv", dtype={"station": str}, parse_dates=["time"]
+    )
+    from_csv = table.set_index(["time", "station"]).to_xarray()
+    with xr.open_dataset(netcdf_folder / f"{index_id}.nc", engine="h5netcdf") as data:
+        from_netcdf = data.load()
+    assert set(from_csv.data_vars) == set(from_netcdf.data_vars)
+    for name, expected in from_netcdf.data_vars.items():
+        assert expected.attrs["units"]
+        assert expected.notnull().any()
+        actual = from_csv[name].sel(station=expected.station)
+        np.testing.assert_array_equal(actual.time, expected.time)
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+
+
+def test_options_and_order_reach_the_functions(results: tuple[Path, Path]) -> None:
+    weather = _create_weather()
+    years = slice("1981-05-01", "2012-04-30")
+    with xr.open_dataset(results[1] / "hot_days.nc", engine="h5netcdf") as data:
+        total = data.hot_days.sel(time=years).sum()
+    assert total == (weather.tasmax.sel(time=years) >= 33).sum()
+    with xr.open_dataset(results[1] / "dtr.nc", engine="h5netcdf") as data:
+        assert 7 < data.dtr.mean() < 11
+    with xr.open_dataset(results[1] / "txx.nc", engine="h5netcdf") as data:
+        assert set(data.time.dt.month.values) == {5}
+
+
+def test_manifest_lists_every_file(results: tuple[Path, Path]) -> None:
+    for folder, suffix in zip(results, (".csv", ".nc"), strict=True):
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["output_files"] == [f"{i}{suffix}" for i in INDEX_VARIABLES]
+        assert set(manifest["input_paths"]) == set(UNITS)

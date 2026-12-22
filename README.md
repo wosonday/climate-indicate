@@ -1,6 +1,6 @@
 # climflow
 
-Công cụ tính các chỉ số khí hậu (hiện hỗ trợ `Rx5day` và `SPI`) từ dữ liệu trạm dạng CSV hoặc dữ liệu lưới dạng NetCDF bằng một tệp cấu hình YAML và một dòng lệnh duy nhất. Cùng một định nghĩa chỉ số sẽ cho kết quả nhất quán giữa hai định dạng đầu vào.
+Công cụ tính các chỉ số khí hậu về mưa, hạn, nhiệt độ và độ ẩm từ dữ liệu trạm dạng CSV hoặc dữ liệu lưới dạng NetCDF bằng một tệp cấu hình YAML và một dòng lệnh duy nhất. Cùng một định nghĩa chỉ số sẽ cho kết quả nhất quán giữa hai định dạng đầu vào.
 
 ## Cài đặt
 
@@ -25,10 +25,11 @@ Dữ liệu đầu vào (cả CSV và NetCDF) phải là **dữ liệu theo ngà
 
 - **Dữ liệu trạm (CSV):**
   - Một thư mục chứa tệp `<id>.csv` cho từng trạm, mã hóa UTF-8 (có hoặc không có BOM).
-  - Mỗi tệp trạm có cột `date` theo ngày với định dạng **`YYYY-MM-DD`** hoặc **`YYYYMMDD`** và cột biến lượng mưa (trùng với trường `variable` trong YAML). Giá trị thiếu để ô trống (không dùng mã như `-99`, vì giá trị âm dưới `-0.01 mm d-1` sẽ bị báo lỗi).
+  - Mỗi tệp trạm có cột `date` theo ngày với định dạng **`YYYY-MM-DD`** hoặc **`YYYYMMDD`** và một cột cho mỗi biến khai báo trong `variables` của YAML. Giá trị thiếu để ô trống (không dùng mã như `-99`, vì giá trị ngoài khoảng hợp lý sẽ bị báo lỗi).
   - Một tệp siêu dữ liệu trạm (ví dụ `stations.csv`) gồm các cột `id,name,lat,lon,elev` (cột `elev` là tùy chọn). Mã trạm được giữ nguyên dạng văn bản (ví dụ `007` không bị mất số `0` đầu).
 - **Dữ liệu lưới (NetCDF):**
-  - Một tệp `.nc` có trục thời gian theo ngày và thuộc tính đơn vị (`units`, ví dụ `mm d-1` hoặc `kg m-2 s-1`). Nếu tệp chưa có thuộc tính đơn vị hoặc chỉ ghi giá trị giữ chỗ (placeholder như `unknown`, `-`, `none`), cần khai báo `units` trong tệp YAML.
+  - Một tệp `.nc` chứa mọi biến, hoặc mỗi biến một tệp (khai báo `path` cho từng biến). Các biến phải có cùng ngày và cùng lưới.
+  - Tệp có trục thời gian theo ngày và thuộc tính đơn vị (`units`, ví dụ `mm d-1` hoặc `kg m-2 s-1`). Nếu tệp chưa có thuộc tính đơn vị hoặc chỉ ghi giá trị giữ chỗ (placeholder như `unknown`, `-`, `none`), cần khai báo `units` trong tệp YAML.
 
 ## Cấu hình YAML
 
@@ -39,21 +40,59 @@ input:
   format: csv            # csv | netcdf
   path: weather/         # CSV folder with <id>.csv, or one NetCDF file
   metadata: stations.csv # csv only; required there
-  variable: precip
-  units: mm d-1          # required for csv, optional for netcdf
+  variables:             # pr, tasmax, tasmin, tas, hurs
+    pr: {name: precip, units: mm d-1}
+    tasmax: {name: tmax, units: degC}
+    tasmin: {name: tmin, units: degC}
 year_start_month: 1      # 1-12, default 1
 reference_period: [1981, 2010]
 indices:
   - id: rx5day
   - id: spi
     scales: [1, 3]
+  - id: txx
+  - id: hot_days
+    threshold: 35        # degC, default 35
+  - id: tx90p
 output: {path: results/}
+```
+
+Với NetCDF mỗi biến một tệp:
+
+```yaml
+input:
+  format: netcdf
+  variables:
+    tasmax: {name: tasmax, path: tasmax_day.nc}
+    tasmin: {name: tasmin, path: tasmin_day.nc}
 ```
 
 Lưu ý cấu hình:
 - `year_start_month`: tháng bắt đầu năm tính toán (từ `1` đến `12`, mặc định `1`), dùng cho năm thủy văn.
 - `reference_period`: bắt buộc khi có chỉ số `spi` (không có giá trị mặc định), phải dài tối thiểu 30 năm. Khi được khai báo (kể cả khi chỉ tính `rx5day`), dữ liệu đầu vào phải phủ đầy đủ từ ngày đầu tiên đến ngày cuối cùng của `reference_period`.
 - `scales` cho `spi`: chấp nhận các thang `1`, `3`, `6`, `12` tháng.
+
+## Các chỉ số
+
+| `id` | Biến cần có | Kết quả |
+|---|---|---|
+| `rx5day` | `pr` | Mưa 5 ngày lớn nhất năm (mm) |
+| `spi` | `pr` | Chỉ số mưa chuẩn hóa theo tháng; cần `reference_period` |
+| `txx` | `tasmax` | Nhiệt độ cao nhất năm (degC) |
+| `tnn` | `tasmin` | Nhiệt độ thấp nhất năm (degC) |
+| `dtr` | `tasmin`, `tasmax` | Biên độ nhiệt ngày, trung bình năm (degC) |
+| `hot_days` | `tasmax` | Số ngày `tasmax` từ `threshold` trở lên (mặc định 35 degC) |
+| `tx90p` | `tasmax` | % số ngày nóng hơn phân vị 90 của cùng ngày trong thời kỳ tham chiếu; cần `reference_period` |
+| `tn10p` | `tasmin` | % số đêm lạnh hơn phân vị 10; cần `reference_period` |
+| `hurs_mean` | `hurs` | Độ ẩm tương đối trung bình tháng (%) |
+| `vpd` | `tas`, `hurs` | Độ hụt áp suất hơi nước trung bình tháng (kPa) |
+| `heat_index` | `tas`, `hurs` | Heat Index cao nhất năm (degC) và số ngày từ `threshold` trở lên (mặc định 41 degC) |
+
+Quy tắc cho nhiệt độ và độ ẩm:
+- Năm thiếu quá 15 ngày, hoặc tháng thiếu quá 3 ngày, cho `NaN`. Biến `<chỉ_số>_missing_days` ghi số ngày thiếu.
+- Nhiệt độ ngoài khoảng -90 đến 60 degC, độ ẩm dưới 0 hoặc trên 105% làm chương trình dừng.
+- Ngày có `tasmax` thấp hơn `tasmin` bị coi là thiếu khi tính `dtr`.
+- `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Heat Index không xác định dưới 20 degC.
 
 ## Cách chạy
 
@@ -75,11 +114,11 @@ Khi chạy thành công, lệnh trả về mã `0` và in ra đường dẫn t�
 
 Trong thư mục `output.path`:
 
-- **Với đầu vào CSV:** `rx5day.csv` và `spi.csv` ở dạng bảng dài (`time,station,<các_biến>`). Ngày ghi theo định dạng `YYYY-MM-DD`, giá trị `NaN` được ghi là ô trống, và mã trạm được giữ nguyên dạng văn bản (ví dụ `007`).
-- **Với đầu vào NetCDF:** `rx5day.nc` và `spi.nc`.
+- **Với đầu vào CSV:** mỗi chỉ số một tệp `<id>.csv` ở dạng bảng dài (`time,station,<các_biến>`). Ngày ghi theo định dạng `YYYY-MM-DD`, giá trị `NaN` được ghi là ô trống, và mã trạm được giữ nguyên dạng văn bản (ví dụ `007`).
+- **Với đầu vào NetCDF:** mỗi chỉ số một tệp `<id>.nc`.
 - **`manifest.json`:** ghi lại trạng thái chạy (`status`), cấu hình đã giải quyết đường dẫn, đường dẫn dữ liệu đầu vào, danh sách tệp kết quả, cùng phiên bản của Python, `climflow`, `xclim`, `climate-indices`, `xarray` và `numpy` để tái lập kết quả.
 
-Mỗi chỉ số đều đi kèm biến tỷ lệ ngày hợp lệ (`rx5day_valid_fraction`, `spi_<scale>_valid_fraction`).
+`rx5day` và `spi` đi kèm tỷ lệ ngày hợp lệ (`rx5day_valid_fraction`, `spi_<scale>_valid_fraction`); các chỉ số nhiệt độ và độ ẩm đi kèm số ngày thiếu.
 
 ## Quy tắc tính SPI cho dữ liệu thiếu và tháng khô
 

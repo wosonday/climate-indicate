@@ -5,14 +5,36 @@ import json
 import platform
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import xarray as xr
 
-from climflow.config import IndexConfig, RunConfig, Rx5dayConfig, SpiConfig, load_config
+from climflow.config import (
+    INDEX_VARIABLES,
+    HeatIndexConfig,
+    HotDaysConfig,
+    IndexConfig,
+    RunConfig,
+    SpiConfig,
+    load_config,
+)
 from climflow.indices.drought import calculate_spi
+from climflow.indices.humidity import (
+    calculate_heat_index,
+    calculate_hurs_mean,
+    calculate_vpd,
+)
 from climflow.indices.precipitation import calculate_rx5day
+from climflow.indices.temperature import (
+    calculate_dtr,
+    calculate_hot_days,
+    calculate_tn10p,
+    calculate_tnn,
+    calculate_tx90p,
+    calculate_txx,
+)
 from climflow.quality import check_reference_coverage
 from climflow.readers import read_dataset
 
@@ -23,6 +45,23 @@ _TRACKED_PACKAGES = (
     "xarray",
     "numpy",
 )
+
+
+# Indices without options, grouped by the arguments that follow the input data.
+_YEARLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
+    "rx5day": calculate_rx5day,
+    "txx": calculate_txx,
+    "tnn": calculate_tnn,
+    "dtr": calculate_dtr,
+}
+_MONTHLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
+    "hurs_mean": calculate_hurs_mean,
+    "vpd": calculate_vpd,
+}
+_PERCENTILE_INDICES: dict[str, Callable[..., xr.Dataset]] = {
+    "tx90p": calculate_tx90p,
+    "tn10p": calculate_tn10p,
+}
 
 
 def _ensure_output_available(output_dir: Path) -> None:
@@ -64,13 +103,23 @@ def _compute_index(
     index: IndexConfig,
     cfg: RunConfig,
 ) -> xr.Dataset:
-    if isinstance(index, Rx5dayConfig):
-        return calculate_rx5day(dataset["pr"], year_start_month=cfg.year_start_month)
-    if not isinstance(index, SpiConfig):
-        raise NotImplementedError(f"Index {index.id!r} is not implemented.")
+    inputs = [dataset[name] for name in INDEX_VARIABLES[index.id]]
+    month = cfg.year_start_month
+    if isinstance(index, HotDaysConfig):
+        return calculate_hot_days(dataset["tasmax"], index.threshold, month)
+    if isinstance(index, HeatIndexConfig):
+        return calculate_heat_index(
+            dataset["tas"], dataset["hurs"], index.threshold, month
+        )
+    if index.id in _YEARLY_INDICES:
+        return _YEARLY_INDICES[index.id](*inputs, month)
+    if index.id in _MONTHLY_INDICES:
+        return _MONTHLY_INDICES[index.id](*inputs)
     if cfg.reference_period is None:
-        raise ValueError("Index 'spi' requires 'reference_period'.")
-    return calculate_spi(dataset["pr"], index.scales, cfg.reference_period)
+        raise ValueError(f"Index {index.id!r} requires 'reference_period'.")
+    if isinstance(index, SpiConfig):
+        return calculate_spi(dataset["pr"], index.scales, cfg.reference_period)
+    return _PERCENTILE_INDICES[index.id](*inputs, cfg.reference_period, month)
 
 
 def _collect_versions() -> dict[str, str]:
