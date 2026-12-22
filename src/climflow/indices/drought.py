@@ -36,8 +36,9 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
     per calendar month, NaN where the accumulation is incomplete.
     Column 0 is January and column 11 is December.
     """
-    # TODO(human)
-    return np.zeros(12, dtype=bool)
+    too_few_years = np.isfinite(reference_totals).mean(axis=0) < 0.8
+    never_wet = ~(reference_totals > 0).any(axis=0)
+    return too_few_years | never_wet
 
 
 def _standardize_series(
