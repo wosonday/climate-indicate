@@ -1,14 +1,19 @@
 """Tests for streamflow indices."""
 
 from collections.abc import Callable
+from itertools import product
+from math import prod
 
+import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
+from dask.callbacks import Callback
 
 from climflow.indices.drought import calculate_spi, calculate_sri
 from climflow.indices.streamflow import (
     MAX_MISSING_DAYS_PER_YEAR,
+    _gather_time,
     calculate_bfi,
     calculate_flow_duration,
     calculate_q7min,
@@ -139,7 +144,7 @@ def _separate_slowly(q: np.ndarray) -> np.ndarray:
     points = []
     minima = [q[i : i + 5].min() for i in range(0, len(q) - 4, 5)]
     for i in range(1, len(minima) - 1):
-        if 0.9 * minima[i] < min(minima[i - 1], minima[i + 1]):
+        if 0.9 * minima[i] <= min(minima[i - 1], minima[i + 1]):
             points.append((5 * i + int(q[5 * i : 5 * i + 5].argmin()), minima[i]))
     base = np.full(len(q), np.nan)
     for (first, low), (last, high) in zip(points[:-1], points[1:], strict=True):
@@ -170,6 +175,69 @@ def test_bfi_of_constant_flow(flow: float) -> None:
         np.testing.assert_allclose(result.bfi, 1)
     else:
         assert result.bfi.isnull().all()
+
+
+def test_base_flow_follows_a_dry_river() -> None:
+    q = np.zeros(60)
+    q[30:40] = 20  # a flood between two dry spells is not base flow
+    assert np.nansum(separate_base_flow(q)) == 0
+
+
+def test_base_flow_ignores_days_before_the_record() -> None:
+    q = _random_flow("2001-01-01", "2002-12-31").values
+    late = np.concatenate([[np.nan] * 3, q])
+    np.testing.assert_array_equal(separate_base_flow(late)[3:], separate_base_flow(q))
+
+
+@pytest.mark.parametrize(("missing", "is_missing"), [(15, False), (16, True)])
+def test_bfi_follows_the_missing_day_limit(missing: int, is_missing: bool) -> None:
+    values = np.full(730, 10.0)
+    values[:missing] = np.nan
+    result = calculate_bfi(_series(values))
+    assert result.bfi_undefined_days[0] < 36
+    assert result.bfi[0].isnull().item() is is_missing
+
+
+def test_bfi_accepts_exactly_ten_percent_undefined() -> None:
+    time = xr.date_range("2001-01-01", periods=360, calendar="360_day", use_cftime=True)
+    q = xr.DataArray(np.full(360, 10.0), coords={"time": time}, dims="time")
+    q = q.assign_attrs(units="m3 s-1")
+    q[5:8] = 11
+    q[100] = np.nan
+    result = calculate_bfi(q)
+    assert result.bfi_undefined_days.item() == 36
+    assert result.bfi.notnull().item()
+
+
+@pytest.mark.parametrize("calculate", YEARLY)
+@pytest.mark.parametrize("month", [0, 13])
+def test_wrong_start_month_raises(
+    calculate: Callable[[xr.DataArray, int], xr.Dataset], month: int
+) -> None:
+    with pytest.raises(ValueError, match="year_start_month"):
+        calculate(_series(np.ones(365)), month)
+
+
+def _reject_compute(_graph: object) -> None:
+    pytest.fail("The grid must stay lazy")
+
+
+@pytest.mark.parametrize("calculate", [calculate_q95, calculate_bfi, _flow_duration])
+def test_large_grid_stays_lazy_with_bounded_chunks(calculate: Yearly) -> None:
+    time = xr.date_range("1981-01-01", "1990-12-31", freq="D")
+    grid = xr.DataArray(
+        da.ones((time.size, 1000, 1000), chunks=(200, 1000, 1000)),
+        coords={"time": time},
+        dims=("time", "lat", "lon"),
+        attrs={"units": "m3 s-1"},
+    )
+    with Callback(start=_reject_compute):
+        result = calculate(grid)
+    assert all(data.chunks is not None for data in result.data_vars.values())
+    gathered = _gather_time(grid)
+    assert gathered.chunks is not None
+    assert gathered.chunksizes["time"] == (time.size,)
+    assert max(prod(block) for block in product(*gathered.chunks)) * 8 <= 256 * 1024**2
 
 
 def test_bfi_is_ratio_of_volumes() -> None:

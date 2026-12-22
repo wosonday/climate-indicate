@@ -26,6 +26,15 @@ YEAR_START_FREQS = (
 )
 
 
+def get_year_start_freq(year_start_month: int) -> str:
+    """Return the yearly resampling frequency that starts in the given month."""
+    if not 1 <= year_start_month <= 12:
+        raise ValueError(
+            f"year_start_month must be between 1 and 12, got {year_start_month}"
+        )
+    return YEAR_START_FREQS[year_start_month - 1]
+
+
 _TEMPERATURE_RANGE = (-90, 60)
 _HUMIDITY_RANGE = (0, 105)
 # Units and plausible range of daily values made from hourly data.

@@ -78,6 +78,8 @@ def test_run_starting_inside_a_year(tmp_path: Path) -> None:
         ({"NYSKIP": 0}, "file.cio gives"),
         ({"NBYR": 5}, "file.cio gives"),
         ({"IYR": 1998}, "do not match the years"),
+        ({"IDAL": 366}, "2002 has no day 366"),
+        ({"NYSKIP": 4}, "leaves no days"),
     ],
 )
 def test_settings_must_fit_the_output(
@@ -110,6 +112,15 @@ def test_other_layout_raises(swat: Path) -> None:
         read_swat_reaches(swat, {"a": 1}, "FLOW_OUTcms")
 
 
+def test_repeated_reach_raises(swat: Path) -> None:
+    path = swat / "output.rch"
+    lines = path.read_bytes().splitlines(keepends=True)
+    days = zip(lines[4::2], lines[5::2], strict=True)
+    path.write_bytes(b"".join(lines[:4] + [r for a, b in days for r in (a, b, b)]))
+    with pytest.raises(ValueError, match="repeated"):
+        read_swat_reaches(swat, {"a": 2}, "FLOW_OUTcms")
+
+
 def test_unknown_reach_or_column_raises(swat: Path) -> None:
     with pytest.raises(ValueError, match="no reach 3"):
         read_swat_reaches(swat, {"a": 3}, "FLOW_OUTcms")
@@ -118,10 +129,10 @@ def test_unknown_reach_or_column_raises(swat: Path) -> None:
 
 
 def test_run_writes_the_same_tables_as_csv(swat: Path) -> None:
-    q = read_swat_reaches(swat, {"outlet": 2}, "FLOW_OUTcms")
     (swat / "stations").mkdir()
-    q.sel(station="outlet", drop=True).to_series().rename("q").to_csv(
-        swat / "stations" / "outlet.csv", index_label="date"
+    days = pd.date_range("2000-01-01", "2002-12-31")
+    pd.DataFrame({"date": days, "q": 20 + days.day_of_year / 100}).to_csv(
+        swat / "stations" / "outlet.csv", index=False
     )
     (swat / "stations.csv").write_text("id,name,lat,lon\noutlet,Outlet,13,109\n")
     inputs = {

@@ -23,6 +23,14 @@ def _read_settings(path: Path) -> dict[str, int]:
     }
 
 
+def _get_date(year: int, day: int, path: Path) -> pd.Timestamp:
+    """Return a date from the day of the year, where 0 means the last day."""
+    last = pd.Timestamp(year, 12, 31)
+    if day > last.day_of_year:
+        raise ValueError(f"{path}: {year} has no day {day}")
+    return pd.Timestamp(year, 1, 1) + pd.Timedelta(days=day - 1) if day else last
+
+
 def _build_time_axis(settings: Mapping[str, int], path: Path) -> pd.DatetimeIndex:
     """Return the printed days, from the first printed year to the end of the run."""
     required = {"NBYR", "IYR", "IDAF", "IDAL", "IPRINT", "NYSKIP", "ICALEN"}
@@ -32,13 +40,12 @@ def _build_time_axis(settings: Mapping[str, int], path: Path) -> pd.DatetimeInde
     if settings["IPRINT"] != 1 or settings["ICALEN"] != 0:
         raise ValueError(f"{path}: needs daily output (IPRINT 1) and ICALEN 0")
     skipped = settings["NYSKIP"]
-    first_day = 1 if skipped else max(settings["IDAF"], 1)
     first_year = settings["IYR"] + skipped
     last_year = settings["IYR"] + settings["NBYR"] - 1
-    start = pd.Timestamp(first_year, 1, 1) + pd.Timedelta(days=first_day - 1)
-    end = pd.Timestamp(last_year, 12, 31)
-    if settings["IDAL"]:
-        end = pd.Timestamp(last_year, 1, 1) + pd.Timedelta(days=settings["IDAL"] - 1)
+    start = _get_date(first_year, 1 if skipped else max(settings["IDAF"], 1), path)
+    end = _get_date(last_year, settings["IDAL"], path)
+    if start > end:
+        raise ValueError(f"{path}: NYSKIP or IDAF leaves no days to print")
     return pd.date_range(start, end, name="time")
 
 
@@ -71,7 +78,7 @@ def read_swat_reaches(
     """Read one flow column (m3 s-1) for named reaches of a SWAT run folder.
 
     output.rch has the day of the year but not the year. The years come from
-    file.cio, and every row must agree with that calendar.
+    file.cio, and every row of the chosen reaches must agree with that calendar.
     """
     if column not in _FLOW_COLUMNS:
         raise ValueError(f"SWAT column must be one of {', '.join(_FLOW_COLUMNS)}")
@@ -82,6 +89,8 @@ def read_swat_reaches(
     opening = _parse_column(rows[:10_000], _REACH, int)
     repeats = np.flatnonzero(opening == opening[0])
     numbers = opening[: repeats[1]] if repeats.size > 1 else opening
+    if np.unique(numbers).size != numbers.size:
+        raise ValueError(f"{path}: a reach number is repeated within one day")
     if len(rows) != len(time) * numbers.size:
         raise ValueError(
             f"{path}: {len(rows) / numbers.size:g} days, but file.cio gives {len(time)}"

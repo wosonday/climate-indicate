@@ -31,7 +31,7 @@ Dữ liệu đầu vào phải là **dữ liệu theo ngày**.
   - Một tệp `.nc` chứa mọi biến, hoặc mỗi biến một tệp (khai báo `path` cho từng biến). Các biến phải có cùng ngày và cùng lưới.
   - Tệp có trục thời gian theo ngày và thuộc tính đơn vị (`units`, ví dụ `mm d-1` hoặc `kg m-2 s-1`). Nếu tệp chưa có thuộc tính đơn vị hoặc chỉ ghi giá trị giữ chỗ (placeholder như `unknown`, `-`, `none`), cần khai báo `units` trong tệp YAML.
 - **Kết quả SWAT 2012:**
-  - Thư mục chạy có `output.rch` in theo ngày (`IPRINT` 1, `ICALEN` 0) và đúng `file.cio` của lần chạy đó. `output.rch` không ghi năm, nên năm được lấy từ `file.cio`; số ngày không khớp thì chương trình dừng.
+  - Thư mục chạy có `output.rch` in theo ngày (`IPRINT` 1, `ICALEN` 0) và đúng `file.cio` của lần chạy đó. `output.rch` không ghi năm, nên năm được lấy từ `file.cio`; số ngày không khớp thì chương trình dừng. Đừng sửa `file.cio` sau khi chạy SWAT: dời `IYR` đúng 4 năm thì chương trình không phát hiện được.
   - Chưa đọc được SWAT+ và kết quả in theo tháng.
 
 ## Cấu hình YAML
