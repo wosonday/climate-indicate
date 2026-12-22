@@ -2,7 +2,11 @@
 
 import xarray as xr
 
-from climflow.quality import YEAR_START_FREQS, calculate_valid_fraction
+from climflow.quality import (
+    YEAR_START_FREQS,
+    calculate_valid_fraction,
+    check_precipitation_units,
+)
 
 
 def calculate_rx5day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
@@ -11,6 +15,7 @@ def calculate_rx5day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     Expects daily precipitation in ``mm d-1`` and returns ``rx5day`` in ``mm``.
     Each 5-day rolling window belongs to the year of its last day.
     """
+    check_precipitation_units(pr)
     if not 1 <= year_start_month <= 12:
         raise ValueError(
             f"year_start_month must be between 1 and 12, got {year_start_month}"

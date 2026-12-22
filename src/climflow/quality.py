@@ -48,6 +48,13 @@ def standardize_precipitation(
     return pr.clip(min=0).rename("pr").assign_attrs(units="mm d-1")
 
 
+def check_precipitation_units(pr: xr.DataArray) -> None:
+    """Require daily precipitation units to be normalized to mm d-1."""
+    units = pr.attrs.get("units")
+    if units != "mm d-1":
+        raise ValueError(f"Expected precipitation units 'mm d-1', got {units!r}")
+
+
 def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
     """Sort by day, reject duplicate dates and fill absent days with NaN."""
     daily = da.assign_coords(time=da.time.dt.floor("D")).sortby("time")
