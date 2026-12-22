@@ -120,6 +120,15 @@ def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
         np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
 
 
+def test_hourly_columns_stand_beside_the_daily_ones(
+    results: tuple[Path, Path],
+) -> None:
+    columns = set(pd.read_csv(results[0] / "vpd.csv").columns)
+    assert {"vpd", "vpd_hourly", "vpd_hourly_missing_days"} <= columns
+    columns = set(pd.read_csv(results[0] / "heat_index.csv").columns)
+    assert {"heat_index_max", "heat_index_days", "heat_index_hourly_max"} <= columns
+
+
 def test_options_and_order_reach_the_functions(results: tuple[Path, Path]) -> None:
     weather = _create_weather()
     years = slice("1981-05-01", "2012-04-30")

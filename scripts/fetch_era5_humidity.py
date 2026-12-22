@@ -25,8 +25,13 @@ import xarray as xr
 DATASET = "reanalysis-era5-land-timeseries"
 UTC_OFFSET_HOURS = 7
 UNITS = {"tas": "degC", "hurs": "%", "vpd": "kPa", "heat_index": "degC"}
-MAX_HUMIDITY = 105
-HIGHEST = "highest_hourly_hurs"
+# Hourly limits. Tile attributes hold the extremes, and merge_tiles checks them, so
+# that one bad tile does not end a download.
+LIMITS = {
+    "highest_hourly_hurs": (0, 105),
+    "highest_hourly_tas": (-90, 60),
+    "lowest_hourly_tas": (-90, 60),
+}
 SOURCE = (
     f"ERA5-Land hourly time series ({DATASET}), Copernicus Climate Data Store, "
     "doi:10.24381/ee82e357, CC-BY 4.0"
@@ -53,7 +58,7 @@ def calculate_vapour_pressure(kelvin: xr.DataArray) -> xr.DataArray:
 
 
 def calculate_hourly_heat_index(tas: xr.DataArray, hurs: xr.DataArray) -> xr.DataArray:
-    """US National Weather Service heat index in degC, without its two small adjustments."""
+    """US National Weather Service heat index in degC."""
     t, r = tas * 1.8 + 32, hurs
     simple = (0.5 * (t + 61 + (t - 68) * 1.2 + r * 0.094) + t) / 2
     regression = (
@@ -61,6 +66,10 @@ def calculate_hourly_heat_index(tas: xr.DataArray, hurs: xr.DataArray) -> xr.Dat
         - 6.83783e-3 * t**2 - 5.481717e-2 * r**2 + 1.22874e-3 * t**2 * r
         + 8.5282e-4 * t * r**2 - 1.99e-6 * t**2 * r**2
     )
+    dry = (13 - r) / 4 * np.sqrt((17 - np.abs(t - 95)).clip(min=0) / 17)
+    humid = (r - 85) / 10 * (87 - t) / 5
+    regression = regression - dry.where((r < 13) & (t >= 80) & (t <= 112), 0)
+    regression = regression + humid.where((r > 85) & (t >= 80) & (t <= 87), 0)
     return (simple.where((simple < 80) | simple.isnull(), regression) - 32) / 1.8
 
 
@@ -81,7 +90,11 @@ def aggregate_to_days(hourly: xr.Dataset, first_year: int, last_year: int) -> xr
     saturated = calculate_vapour_pressure(local.t2m)
     tas = local.t2m - 273.15
     hurs = 100 * actual / saturated
-    highest = float(hurs.max())
+    extremes = {
+        "highest_hourly_hurs": float(hurs.max()),
+        "highest_hourly_tas": float(tas.max()),
+        "lowest_hourly_tas": float(tas.min()),
+    }
     hurs = hurs.clip(max=100)
     means = xr.Dataset(
         {"tas": tas, "hurs": hurs, "vpd": (saturated - actual).clip(min=0)}
@@ -92,8 +105,7 @@ def aggregate_to_days(hourly: xr.Dataset, first_year: int, last_year: int) -> xr
     days = days.assign_coords(time=expected[::24].astype("datetime64[ns]"))
     for name, units in UNITS.items():
         days[name].attrs["units"] = units
-    # merge_tiles stops on this value, so that one bad tile does not end a download.
-    days.attrs[HIGHEST] = highest
+    days.attrs = extremes
     return days.astype("float32")
 
 
@@ -191,8 +203,10 @@ def merge_tiles(paths: list[Path], cells: xr.DataArray, target: Path) -> None:
         for path, tile in zip(paths, tiles, strict=True):
             if not tile.time.equals(tiles[0].time):
                 raise ValueError(f"{path.name}: days differ from the first tile")
-            if tile.attrs[HIGHEST] > MAX_HUMIDITY:
-                raise ValueError(f"{path.name}: hourly humidity above {MAX_HUMIDITY}%")
+            for name, (low, high) in LIMITS.items():
+                if not low <= tile.attrs[name] <= high:
+                    value = tile.attrs[name]
+                    raise ValueError(f"{path.name}: {name} is {value:g}, limit {high}")
         # One variable at a time: the whole grid is large.
         for name, units in UNITS.items():
             values = np.full((tiles[0].sizes["time"], *cells.shape), np.nan, "float32")

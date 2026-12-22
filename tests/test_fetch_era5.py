@@ -60,14 +60,14 @@ def create_grid() -> xr.DataArray:
     return cells
 
 
-def write_tile(path: Path, tile: tuple[int, ...], highest: float = 99.0) -> None:
+def write_tile(path: Path, tile: tuple[int, ...], **extremes: float) -> None:
     south, north, west, east = tile
     lat, lon = np.arange(south, north + 1) / 10, np.arange(west, east + 1) / 10
     values = (lat[:, None] * 1000 + lon)[None].astype("float32")
     xr.Dataset(
         dict.fromkeys(era5.UNITS, (("time", "lat", "lon"), values)),
         coords={"time": [np.datetime64("2001-01-01", "ns")], "lat": lat, "lon": lon},
-        attrs={era5.HIGHEST: highest},
+        attrs=dict.fromkeys(era5.LIMITS, 30.0) | extremes,
     ).to_netcdf(path, engine="h5netcdf")
 
 
@@ -94,14 +94,20 @@ def test_tiles_are_placed_on_the_grid(tmp_path: Path) -> None:
         np.testing.assert_array_equal(merged.lat, cells.lat)
 
 
-def test_impossible_hourly_humidity_stops_the_merge(tmp_path: Path) -> None:
-    days = era5.aggregate_to_days(
-        hourly(np.full(SIZE, 303.15), np.full(SIZE, 305.15)), 2001, 2001
-    )
-    assert days.attrs[era5.HIGHEST] == pytest.approx(112.1, abs=0.1)
+@pytest.mark.parametrize(
+    ("name", "value"), [("highest_hourly_hurs", 112.1), ("highest_hourly_tas", 61.0)]
+)
+def test_impossible_hours_stop_the_merge(
+    tmp_path: Path, name: str, value: float
+) -> None:
+    t2m = np.full(SIZE, 303.15)
+    t2m[30] = 334.15
+    days = era5.aggregate_to_days(hourly(t2m, np.full(SIZE, 305.15)), 2001, 2001)
+    assert days.attrs["highest_hourly_tas"] == pytest.approx(61)
+    assert days.attrs["highest_hourly_hurs"] == pytest.approx(112.1, abs=0.1)
     path = tmp_path / "tile.nc"
-    write_tile(path, (89, 89, 1010, 1010), highest=112.1)
-    with pytest.raises(ValueError, match="above 105%"):
+    write_tile(path, (89, 89, 1010, 1010), **{name: value})
+    with pytest.raises(ValueError, match=name):
         era5.merge_tiles([path], create_grid(), tmp_path / "merged.nc")
     assert not (tmp_path / "merged.nc").exists()
 
@@ -126,3 +132,23 @@ def test_heat_index_is_the_hottest_hour() -> None:
     days = era5.aggregate_to_days(hourly(t2m, np.full(SIZE, 299.0)), 2001, 2001)
     assert days.heat_index[0].item() == pytest.approx(40.4, abs=0.2)
     assert days.heat_index[1].item() < 30
+
+
+@pytest.mark.parametrize(
+    ("fahrenheit", "hurs", "adjustment"),
+    [(84.9, 98, 0.546), (95, 5, -2.0), (100, 90, 0)],
+)
+def test_heat_index_has_the_weather_service_adjustments(
+    fahrenheit: float, hurs: float, adjustment: float
+) -> None:
+    t, r = fahrenheit, hurs
+    # Published regression: https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml
+    terms = [1, t, r, t * r, t**2, r**2, t**2 * r, t * r**2, t**2 * r**2]
+    factors = [
+        *(-42.379, 2.04901523, 10.14333127, -0.22475541, -0.00683783),
+        *(-0.05481717, 0.00122874, 0.00085282, -0.00000199),
+    ]
+    expected = (np.dot(terms, factors) + adjustment - 32) / 1.8
+    tas = xr.DataArray((fahrenheit - 32) / 1.8)
+    actual = era5.calculate_hourly_heat_index(tas, xr.DataArray(float(hurs)))
+    assert actual.item() == pytest.approx(expected, abs=1e-6)

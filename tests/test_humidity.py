@@ -356,3 +356,15 @@ def test_hourly_values_must_share_the_days() -> None:
     hurs = _constant_array(70, time, "hurs", "%")
     with pytest.raises(ValueError, match="align|index|days"):
         calculate_vpd(tas, hurs, _constant_array(2, time[1:], "vpd_hourly", "kPa"))
+
+
+@pytest.mark.parametrize(("missing", "kept"), [(15, True), (16, False)])
+def test_hourly_heat_index_missing_day_limit(missing: int, kept: bool) -> None:
+    time = xr.date_range("2001-01-01", "2001-12-31", freq="D")
+    tas = _constant_array(30, time, "tas", "degC")
+    hurs = _constant_array(70, time, "hurs", "%")
+    heat = _constant_array(42, time, "heat_index_hourly", "degC")
+    heat[:missing] = np.nan
+    out = calculate_heat_index(tas, hurs, heat_index_hourly=heat)
+    assert out.heat_index_hourly_days.notnull().item() is kept
+    assert out.heat_index_days.notnull().item()
