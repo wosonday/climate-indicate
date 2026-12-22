@@ -98,10 +98,33 @@ def _csv_config_payload(
     return payload
 
 
-def _pivot_csv_column(frame: pd.DataFrame, column: str) -> np.ndarray:
-    pivoted = frame.pivot(index="time", columns="station", values=column)
-    station_order = [sid for sid, *_rest in STATIONS]
-    return pivoted[station_order].to_numpy(dtype=np.float64)
+def _assert_csv_matches_netcdf(
+    csv_df: pd.DataFrame,
+    nc_ds: xr.Dataset,
+    variables: tuple[str, ...],
+) -> None:
+    nc_times = pd.DatetimeIndex(nc_ds["time"].to_numpy()).strftime("%Y-%m-%d").tolist()
+    nc_stations = [str(station) for station in nc_ds["station"].to_numpy().tolist()]
+    assert list(dict.fromkeys(csv_df["time"])) == nc_times
+    assert list(dict.fromkeys(csv_df["station"])) == nc_stations
+
+    for variable in variables:
+        pivoted = csv_df.pivot(index="time", columns="station", values=variable)
+        csv_values = pivoted.reindex(index=nc_times, columns=nc_stations).to_numpy(
+            dtype=np.float64
+        )
+        nc_values = nc_ds[variable].to_numpy()
+        csv_finite = int(np.isfinite(csv_values).sum())
+        nc_finite = int(np.isfinite(nc_values).sum())
+        assert csv_finite > 0
+        assert csv_finite == nc_finite
+        np.testing.assert_allclose(
+            csv_values,
+            nc_values,
+            rtol=0,
+            atol=1e-6,
+            equal_nan=True,
+        )
 
 
 def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
@@ -147,26 +170,20 @@ def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
     assert rx5_df["time"].str.fullmatch(r"\d{4}-\d{2}-\d{2}").all()
     assert spi_df["time"].str.fullmatch(r"\d{4}-\d{2}-\d{2}").all()
     assert "nan" not in csv_spi_path.read_text(encoding="utf-8").lower()
+    spi_raw_df = pd.read_csv(csv_spi_path, dtype=str, keep_default_na=False)
+    first_two_months = spi_raw_df["time"].isin(["1981-01-01", "1981-02-01"])
+    assert spi_raw_df[first_two_months]["spi_3"].tolist() == [""] * (2 * len(STATIONS))
 
     with (
         xr.open_dataset(tmp_path / "nc_out" / "rx5day.nc", engine="h5netcdf") as nc_rx5,
         xr.open_dataset(tmp_path / "nc_out" / "spi.nc", engine="h5netcdf") as nc_spi,
     ):
-        np.testing.assert_allclose(
-            _pivot_csv_column(rx5_df, "rx5day"),
-            nc_rx5["rx5day"].to_numpy(),
-            rtol=0,
-            atol=1e-6,
-            equal_nan=True,
+        _assert_csv_matches_netcdf(rx5_df, nc_rx5, ("rx5day", "rx5day_valid_fraction"))
+        _assert_csv_matches_netcdf(
+            spi_df,
+            nc_spi,
+            ("spi_1", "spi_1_valid_fraction", "spi_3", "spi_3_valid_fraction"),
         )
-        for variable in ("spi_1", "spi_3"):
-            np.testing.assert_allclose(
-                _pivot_csv_column(spi_df, variable),
-                nc_spi[variable].to_numpy(),
-                rtol=0,
-                atol=1e-6,
-                equal_nan=True,
-            )
 
 
 def test_manifest_records_versions_and_reference(tmp_path: Path) -> None:
@@ -227,7 +244,7 @@ def test_existing_empty_output_folder_is_used(tmp_path: Path) -> None:
     assert (out_dir / "rx5day.csv").is_file()
 
 
-def test_failed_run_leaves_no_results(tmp_path: Path) -> None:
+def test_reference_period_checked_for_rx5day_only(tmp_path: Path) -> None:
     dates, values = _make_daily_rain("2001-01-01", "2002-12-31")
     _write_csv_dataset(tmp_path, dates, values)
     out_dir = tmp_path / "results"
@@ -237,11 +254,38 @@ def test_failed_run_leaves_no_results(tmp_path: Path) -> None:
         _csv_config_payload(
             output_path="results/",
             reference_period=[1950, 1979],
-            indices=[{"id": "rx5day"}, {"id": "spi", "scales": [1]}],
+            indices=[{"id": "rx5day"}],
         ),
     )
 
     with pytest.raises(ValueError, match="1950"):
+        run(cfg_path)
+    assert not out_dir.exists()
+    assert list(tmp_path.glob(".results*")) == []
+
+
+def test_failed_run_leaves_no_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dates, values = _make_daily_rain("1981-01-01", "2010-12-31")
+    _write_csv_dataset(tmp_path, dates, values)
+    out_dir = tmp_path / "results"
+
+    def _fail_spi(*_args: Any, **_kwargs: Any) -> xr.Dataset:
+        raise ValueError("simulated spi failure")
+
+    monkeypatch.setattr("climflow.runner.calculate_spi", _fail_spi)
+
+    cfg_path = _write_yaml(
+        tmp_path / "config.yaml",
+        _csv_config_payload(
+            output_path="results/",
+            reference_period=[1981, 2010],
+            indices=[{"id": "rx5day"}, {"id": "spi", "scales": [1]}],
+        ),
+    )
+
+    with pytest.raises(ValueError, match="simulated spi failure"):
         run(cfg_path)
     assert not out_dir.exists()
     assert list(tmp_path.glob(".results*")) == []
@@ -260,6 +304,24 @@ def test_validate_bad_config_returns_1(
     assert exit_code == 1
     assert captured.out == ""
     assert "indicies" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_validate_duplicate_indices_reports_indices(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg_path = _write_yaml(
+        tmp_path / "duplicate.yaml",
+        _csv_config_payload(indices=[{"id": "rx5day"}, {"id": "rx5day"}]),
+    )
+
+    exit_code = main(["validate", str(cfg_path)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.out == ""
+    assert captured.err.startswith("config")
+    assert "indices" in captured.err
     assert "Traceback" not in captured.err
 
 

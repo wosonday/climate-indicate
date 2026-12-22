@@ -44,7 +44,13 @@ def _format_error(error: ValueError | OSError | yaml.YAMLError) -> str:
         for item in error.errors():
             loc = ".".join(str(part) for part in item["loc"])
             msg = item["msg"]
-            lines.append(f"{loc}: {msg}" if loc else msg)
+            if not loc:
+                loc = (
+                    "config.indices"
+                    if "duplicate index" in msg.lower()
+                    else "config"
+                )
+            lines.append(f"{loc}: {msg}")
         return "\n".join(lines)
     return str(error)
 

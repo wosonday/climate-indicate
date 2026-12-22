@@ -13,6 +13,7 @@ import xarray as xr
 from climflow.config import IndexConfig, RunConfig, Rx5dayConfig, load_config
 from climflow.indices.drought import calculate_spi
 from climflow.indices.precipitation import calculate_rx5day
+from climflow.quality import check_reference_coverage
 from climflow.readers import read_dataset
 
 _TRACKED_PACKAGES = (
@@ -110,6 +111,8 @@ def run(config_path: Path) -> Path:
         extension = ".csv" if cfg.input.format == "csv" else ".nc"
         with read_dataset(cfg.input) as dataset:
             pr = dataset["pr"]
+            if cfg.reference_period is not None:
+                check_reference_coverage(pr, cfg.reference_period)
             for index in cfg.indices:
                 result = _compute_index(pr, index, cfg)
                 filename = f"{index.id}{extension}"
