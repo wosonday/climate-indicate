@@ -106,7 +106,7 @@ def _compute_index(
 ) -> xr.Dataset:
     inputs = [dataset[name] for name in INDEX_VARIABLES[index.id]]
     month = cfg.year_start_month
-    name = HOURLY_VARIABLES.get(index.id)
+    name = HOURLY_VARIABLES.get(index.id, "")
     hourly = {name: dataset[name]} if name in dataset else {}
     if isinstance(index, HotDaysConfig):
         return calculate_hot_days(dataset["tasmax"], index.threshold, month)
