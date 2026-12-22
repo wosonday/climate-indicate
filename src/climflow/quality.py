@@ -1,6 +1,9 @@
 """Normalize precipitation and measure daily data coverage."""
 
+from tokenize import TokenError
+
 import xarray as xr
+from pint.errors import PintError
 from xclim.core.units import convert_units_to, units2pint
 
 YEAR_START_FREQS = (
@@ -26,14 +29,21 @@ def standardize_precipitation(
     file_units = da.attrs.get("units")
     if not file_units and not declared_units:
         raise ValueError("Missing precipitation units")
-    if (
-        file_units
-        and declared_units
-        and units2pint(file_units) != units2pint(declared_units)
-    ):
-        raise ValueError(
-            f"File units {file_units} conflict with declared units {declared_units}"
-        )
+    if file_units:
+        try:  # boundary: parse
+            parsed = units2pint(file_units)
+        except (PintError, ValueError, TokenError, NotImplementedError) as error:
+            if not declared_units:
+                raise ValueError(
+                    f"Invalid precipitation units {file_units!r}"
+                ) from error
+            file_units = None
+        else:
+            if declared_units and parsed != units2pint(declared_units):
+                raise ValueError(
+                    f"File units {file_units} conflict with declared units "
+                    f"{declared_units}"
+                )
 
     da = da.assign_attrs(units=file_units or declared_units)
     pr = convert_units_to(da, "mm d-1", context="hydro")
@@ -53,6 +63,23 @@ def check_precipitation_units(pr: xr.DataArray) -> None:
     units = pr.attrs.get("units")
     if units != "mm d-1":
         raise ValueError(f"Expected precipitation units 'mm d-1', got {units!r}")
+
+
+def check_reference_coverage(
+    pr: xr.DataArray, reference_period: tuple[int, int]
+) -> None:
+    """Require the time axis to span both reference years in the source calendar."""
+    start, end = reference_period
+    dates = pr.indexes["time"]
+    message = f"Data must cover the full reference period {start}-{end}"
+    if not len(dates) or start > end:
+        raise ValueError(message)
+    first, last = dates[0], dates[-1]
+    december_end = 30 if pr.time.dt.calendar == "360_day" else 31
+    first_date = (first.year, first.month, first.day)
+    last_date = (last.year, last.month, last.day)
+    if first_date > (start, 1, 1) or last_date < (end, 12, december_end):
+        raise ValueError(message)
 
 
 def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
