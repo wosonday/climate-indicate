@@ -475,6 +475,6 @@ def test_threshold_coverage_pools_edge_windows() -> None:
 
 @pytest.mark.parametrize("value", [20.1, 35.3, 41.7])
 def test_constant_float32_series_has_no_exceedance(value: float) -> None:
-    tasmax = _daily_series(np.full(365 * 30 + 8, value)).astype("float32")
+    tasmax = _daily_series(np.full(365 * 30 + 7, value)).astype("float32")
     assert (calculate_tx90p(tasmax, (2001, 2030)).tx90p == 0).all()
     assert (calculate_tn10p(tasmax, (2001, 2030)).tn10p == 0).all()
