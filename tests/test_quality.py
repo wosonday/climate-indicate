@@ -10,7 +10,9 @@ from climflow.quality import (
     check_units,
     count_missing_days,
     standardize_daily_time,
+    standardize_humidity,
     standardize_precipitation,
+    standardize_temperature,
     validate_humidity_values,
     validate_temperature_values,
 )
@@ -226,3 +228,52 @@ def test_humidity_range() -> None:
     for bad in (-1.0, 106.0):
         with pytest.raises(ValueError, match="humidity"):
             validate_humidity_values(daily([bad], units="%"))
+
+
+@pytest.mark.parametrize("units", ["K", "var_unit"])
+def test_standardize_kelvin(units: str) -> None:
+    out = standardize_temperature(daily([290.0], units=units), "tasmax", "K")
+    assert out.name == "tasmax"
+    assert out.attrs["units"] == "degC"
+    assert out.values == pytest.approx([16.85])
+
+
+@pytest.mark.parametrize(
+    ("units", "declared"),
+    [("", None), ("bogus", None), ("mm", "K"), ("K", "degC"), ("K", "bogus")],
+)
+def test_invalid_temperature_units(units: str, declared: str | None) -> None:
+    with pytest.raises(ValueError, match="units"):
+        standardize_temperature(daily([290.0], units=units), "tas", declared)
+
+
+def test_declared_celsius_out_of_range_names_variable() -> None:
+    with pytest.raises(ValueError, match="tasmin"):
+        standardize_temperature(daily([290.0]).drop_attrs().chunk(), "tasmin", "degC")
+
+
+@pytest.mark.parametrize("units", ["%", "percent"])
+def test_fraction_mislabeled_as_percent(units: str) -> None:
+    with pytest.raises(ValueError, match="hurs"):
+        standardize_humidity(daily([0.8, 1.5, np.nan], units=units).chunk(time=1))
+
+
+def test_fraction_to_percent_and_all_missing() -> None:
+    out = standardize_humidity(daily([0.005, 0.8, 1.03], units="var_unit"), "1")
+    assert out.name == "hurs"
+    assert out.attrs["units"] == "%"
+    assert out.values == pytest.approx([0.5, 80, 100])
+    assert standardize_humidity(daily([0.005], units="1")).item() == 0.5
+    assert np.isnan(standardize_humidity(daily([np.nan], units="%").chunk()).values[0])
+
+
+@pytest.mark.parametrize("humidity", [True, False])
+def test_reading_checks_values_once_and_keeps_lazy_data(humidity: bool) -> None:
+    da = daily([0.5, 20.0, np.nan], units="%" if humidity else "degC").chunk(time=1)
+    computations: list[object] = []
+    with Callback(start=computations.append):
+        out = (
+            standardize_humidity(da) if humidity else standardize_temperature(da, "tas")
+        )
+    assert len(computations) == 1
+    assert out.chunks is not None

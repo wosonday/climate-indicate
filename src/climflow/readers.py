@@ -1,4 +1,4 @@
-"""Read station CSV and gridded NetCDF precipitation as daily datasets."""
+"""Read station CSV and gridded NetCDF variables as daily datasets."""
 
 from contextlib import ExitStack
 from pathlib import Path
@@ -7,15 +7,25 @@ import pandas as pd
 import xarray as xr
 
 from climflow.config import InputConfig
-from climflow.quality import standardize_daily_time, standardize_precipitation
+from climflow.quality import (
+    standardize_daily_time,
+    standardize_humidity,
+    standardize_precipitation,
+    standardize_temperature,
+)
 
 
 def _read_table(
-    path: Path, required: tuple[str, ...], empty_message: str
+    path: Path,
+    required: tuple[str, ...],
+    empty_message: str,
+    optional: tuple[str, ...] = (),
 ) -> pd.DataFrame:
+    columns = set(required + optional)
     try:  # boundary: parse
         table = pd.read_csv(
             path,
+            usecols=lambda column: column in columns,
             encoding="utf-8-sig",
             dtype=str,
             keep_default_na=False,
@@ -38,19 +48,20 @@ def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> pd.Ser
         raise ValueError(f"{path.name}: {column}: {error}") from error
 
 
-def _check_daily_steps(path: Path, dates: pd.Index) -> None:
+def _check_daily_steps(source: str, dates: pd.Index) -> None:
     duplicates = dates.duplicated()
     if duplicates.any():
-        raise ValueError(f"{path.name}: duplicate day {dates[duplicates][0]:%Y-%m-%d}")
+        raise ValueError(f"{source}: duplicate day {dates[duplicates][0]:%Y-%m-%d}")
     if len(dates) > 1:
         steps = pd.TimedeltaIndex(dates[1:] - dates[:-1])
         seconds = pd.Series(steps.total_seconds())
         if seconds.min() < 86400 or seconds.median() > 86400:
-            raise ValueError(f"{path.name}: expected daily precipitation")
+            raise ValueError(f"{source}: expected daily data")
 
 
-def _read_station(path: Path, variable: str) -> pd.Series:
-    table = _read_table(path, ("date", variable), "no days of data")
+def _read_station(path: Path, cfg: InputConfig) -> pd.DataFrame:
+    columns = tuple(variable.name for variable in cfg.variables.values())
+    table = _read_table(path, ("date", *columns), "no days of data")
     message = f"{path.name}: dates must be YYYY-MM-DD or YYYYMMDD"
     pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8}"
     if not table["date"].str.fullmatch(pattern, na=False).all():
@@ -59,15 +70,22 @@ def _read_station(path: Path, variable: str) -> pd.Series:
         dates = pd.DatetimeIndex(pd.to_datetime(table["date"], format="ISO8601"))
     except ValueError as error:
         raise ValueError(message) from error
-    _check_daily_steps(path, dates.sort_values())
-    values = _read_numeric_column(table, variable, path)
-    return pd.Series(values.to_numpy(dtype=float), index=dates)
+    _check_daily_steps(path.name, dates.sort_values())
+    return pd.DataFrame(
+        {
+            key: _read_numeric_column(table, variable.name, path).to_numpy(dtype=float)
+            for key, variable in cfg.variables.items()
+        },
+        index=dates,
+    )
 
 
-def _read_csv(cfg: InputConfig) -> xr.DataArray:
-    if cfg.metadata is None:
-        raise ValueError("CSV input requires metadata")
-    metadata = _read_table(cfg.metadata, ("id", "name", "lat", "lon"), "no stations")
+def _read_csv(cfg: InputConfig) -> xr.Dataset:
+    if cfg.metadata is None or cfg.path is None:
+        raise ValueError("CSV input requires metadata and path")
+    metadata = _read_table(
+        cfg.metadata, ("id", "name", "lat", "lon"), "no stations", optional=("elev",)
+    )
     ids = metadata["id"]
     if ids.isna().any() or ids.duplicated().any():
         raise ValueError(f"{cfg.metadata.name}: missing or duplicate station ID")
@@ -78,11 +96,10 @@ def _read_csv(cfg: InputConfig) -> xr.DataArray:
             if column != "elev" and values.isna().any():
                 raise ValueError(f"{cfg.metadata.name}: missing {column}")
             coordinates[column] = ("station", values.to_numpy())
-    stations = [_read_station(cfg.path / f"{sid}.csv", cfg.variable) for sid in ids]
+    stations = [_read_station(cfg.path / f"{sid}.csv", cfg) for sid in ids]
     data = pd.concat(stations, axis=1, sort=False)
-    return xr.DataArray(
-        data.to_numpy(),
-        dims=("time", "station"),
+    return xr.Dataset(
+        {key: (("time", "station"), data[[key]].to_numpy()) for key in cfg.variables},
         coords={
             "time": data.index.to_numpy(),
             "station": ids.to_numpy(),
@@ -91,28 +108,55 @@ def _read_csv(cfg: InputConfig) -> xr.DataArray:
     )
 
 
-def read_dataset(cfg: InputConfig) -> xr.Dataset:
-    """Read daily precipitation in mm d-1 with time first and gaps filled by NaN."""
-    with ExitStack() as files:
-        if cfg.format == "csv":
-            rain = _read_csv(cfg)
-        else:
-            source = files.enter_context(
-                xr.open_dataset(cfg.path, chunks="auto", engine="h5netcdf")
+def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
+    sources: dict[Path, xr.Dataset] = {}
+    result = xr.Dataset()
+    for key, variable in cfg.variables.items():
+        path = variable.path or cfg.path
+        if path is None:
+            raise ValueError(f"Missing NetCDF path for {key}")
+        if path not in sources:
+            sources[path] = files.enter_context(
+                xr.open_dataset(path, chunks="auto", engine="h5netcdf")
             )
-            if cfg.variable not in source.data_vars:
-                raise ValueError(f"{cfg.path.name}: missing variable {cfg.variable!r}")
-            rain = source[cfg.variable]
-            if "time" not in rain.dims:
-                raise ValueError(
-                    f"{cfg.path.name}: {cfg.variable!r} has no time dimension"
-                )
-            if not rain.sizes["time"]:
-                raise ValueError(f"{cfg.path.name}: no days of data")
-            rain = rain.sortby("time").transpose("time", ...)
-            _check_daily_steps(cfg.path, rain.indexes["time"])
+        source = sources[path]
+        if variable.name not in source.data_vars:
+            raise ValueError(f"{path.name}: missing variable {variable.name!r}")
+        da = source[variable.name]
+        if "time" not in da.dims:
+            raise ValueError(f"{path.name}: {variable.name!r} has no time dimension")
+        if not da.sizes["time"]:
+            raise ValueError(f"{path.name}: no days of data")
+        da = da.sortby("time").transpose("time", ...)
+        _check_daily_steps(f"{path.name}: {key}", da.indexes["time"])
+        # Compare observed days before filling gaps, allowing different times of day.
+        da = da.assign_coords(time=da.time.dt.floor("D")).rename(key)
+        if result.data_vars and (
+            set(result.dims) != set(da.dims) or set(result.indexes) != set(da.indexes)
+        ):
+            raise ValueError(f"{key}: grid dimensions differ from other variables")
+        try:  # boundary: parse
+            result = xr.merge([result, da], join="exact", compat="equals")
+        except ValueError as error:
+            raise ValueError(
+                f"{key}: days or cells differ from other variables"
+            ) from error
+    return result
 
-        daily = standardize_daily_time(rain)
-        result = standardize_precipitation(daily, cfg.units).to_dataset()
+
+def read_dataset(cfg: InputConfig) -> xr.Dataset:
+    """Read daily data in canonical units with time first and gaps filled by NaN."""
+    with ExitStack() as files:
+        raw = _read_csv(cfg) if cfg.format == "csv" else _read_netcdf(cfg, files)
+        variables: dict[str, xr.DataArray] = {}
+        for key, variable in cfg.variables.items():
+            daily = standardize_daily_time(raw[key])
+            if key == "pr":
+                variables[key] = standardize_precipitation(daily, variable.units)
+            elif key == "hurs":
+                variables[key] = standardize_humidity(daily, variable.units)
+            else:
+                variables[key] = standardize_temperature(daily, key, variable.units)
+        result = xr.Dataset(variables)
         result.set_close(files.pop_all().close)
         return result
