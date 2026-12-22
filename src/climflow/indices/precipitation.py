@@ -11,7 +11,6 @@ from climflow.indices.common import (
     count_run_length,
 )
 from climflow.quality import (
-    calculate_valid_fraction,
     check_daily_axis,
     check_precipitation_units,
     count_missing_days,
@@ -28,42 +27,20 @@ def _prepare_rain(pr: xr.DataArray) -> xr.DataArray:
     return validate_rain_values(pr).astype(float)
 
 
-def calculate_rx5day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute annual maximum 5-day precipitation total and valid day fraction.
+def calculate_rx_nday(
+    pr: xr.DataArray, year_start_month: int = 1, *, days: int
+) -> xr.Dataset:
+    """Compute yearly highest rainfall over a number of days, such as rx1day or rx5day.
 
-    Expects daily precipitation in ``mm d-1`` and returns ``rx5day`` in ``mm``.
-    Each 5-day rolling window belongs to the year of its last day.
+    A window needs all its days and belongs to the year of its last day.
     """
-    check_daily_axis(pr)
-    check_precipitation_units(pr)
-    pr = validate_rain_values(pr)
+    pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
-    valid_fraction = calculate_valid_fraction(pr, freq)
-    rx5day = (
-        pr.rolling(time=5)
-        .sum()
-        .resample(time=freq)
-        .max()
-        .where(valid_fraction >= 1.0)
-        .assign_attrs(units="mm")
+    total = pr.rolling(time=days).sum() if days > 1 else pr
+    highest = total.resample(time=freq).max()
+    return build_yearly_result(
+        {f"rx{days}day": (highest, "mm")}, count_missing_days(pr, freq)
     )
-    return xr.Dataset({"rx5day": rx5day, "rx5day_valid_fraction": valid_fraction})
-
-
-def calculate_rx1day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly highest daily rainfall."""
-    pr = _prepare_rain(pr)
-    freq = get_year_start_freq(year_start_month)
-    rx1day = pr.resample(time=freq).max()
-    return build_yearly_result({"rx1day": (rx1day, "mm")}, count_missing_days(pr, freq))
-
-
-def calculate_rx3day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly highest 3-day rainfall; a window belongs to its last day."""
-    pr = _prepare_rain(pr)
-    freq = get_year_start_freq(year_start_month)
-    rx3day = pr.rolling(time=3).sum().resample(time=freq).max()
-    return build_yearly_result({"rx3day": (rx3day, "mm")}, count_missing_days(pr, freq))
 
 
 def calculate_prcptot(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
@@ -118,12 +95,17 @@ def calculate_cwd(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     return build_yearly_result({"cwd": (cwd, "d")}, count_missing_days(pr, freq))
 
 
-def _calculate_heavy_rain(
+def calculate_heavy_rain(
     pr: xr.DataArray,
     reference_period: tuple[int, int],
-    year_start_month: int,
+    year_start_month: int = 1,
+    *,
     percentile: int,
 ) -> xr.Dataset:
+    """Compute rain on days above a percentile of reference wet days (r95p, r99p).
+
+    Yearly amount, share of the wet-day total, number of days, and the threshold.
+    """
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     threshold = calculate_reference_quantile(
@@ -145,17 +127,3 @@ def _calculate_heavy_rain(
     )
     limit = threshold.broadcast_like(heavy).transpose(*heavy.dims)
     return result.assign({f"{name}_threshold": limit.assign_attrs(units="mm")})
-
-
-def calculate_r95p(
-    pr: xr.DataArray, reference_period: tuple[int, int], year_start_month: int = 1
-) -> xr.Dataset:
-    """Compute rain on days above the 95th percentile of reference wet days."""
-    return _calculate_heavy_rain(pr, reference_period, year_start_month, 95)
-
-
-def calculate_r99p(
-    pr: xr.DataArray, reference_period: tuple[int, int], year_start_month: int = 1
-) -> xr.Dataset:
-    """Compute rain on days above the 99th percentile of reference wet days."""
-    return _calculate_heavy_rain(pr, reference_period, year_start_month, 99)

@@ -1,6 +1,7 @@
 """Tests for streamflow indices."""
 
 from collections.abc import Callable
+from functools import partial
 from itertools import product
 from math import prod
 
@@ -15,13 +16,17 @@ from climflow.indices.streamflow import (
     MAX_MISSING_DAYS_PER_YEAR,
     calculate_bfi,
     calculate_flow_duration,
-    calculate_q7min,
-    calculate_q95,
-    calculate_q_max,
+    calculate_q_exceeded,
+    calculate_q_highest,
+    calculate_q_lowest,
     calculate_q_mean,
     gather_time,
     separate_base_flow,
 )
+
+calculate_q_max = partial(calculate_q_highest, days=1)
+calculate_q7min = partial(calculate_q_lowest, days=7)
+calculate_q95 = partial(calculate_q_exceeded, percent=95)
 
 Yearly = Callable[[xr.DataArray], xr.Dataset]
 YEARLY: list[Yearly] = [

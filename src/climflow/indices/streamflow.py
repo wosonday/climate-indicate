@@ -54,93 +54,54 @@ def calculate_q_mean(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     )
 
 
-def calculate_q_max(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly highest daily discharge."""
-    q = _prepare_discharge(q)
-    freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
-    return build_yearly_result(
-        {"q_max": (q.resample(time=freq).max(), "m3 s-1")}, missing
-    )
+def _calculate_window_means(q: xr.DataArray, days: int) -> xr.DataArray:
+    """Average the flow over windows of full days, placed at their last day."""
+    return q.rolling(time=days).mean() if days > 1 else q
 
 
-def calculate_q7min(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly lowest 7-day mean discharge; a window belongs to its last day."""
-    q = _prepare_discharge(q)
-    freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
-    weekly = q.rolling(time=7, min_periods=7).mean()
-    return build_yearly_result(
-        {"q7min": (weekly.resample(time=freq).min(), "m3 s-1")}, missing
-    )
-
-
-def calculate_q_min(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly lowest daily discharge."""
-    q = _prepare_discharge(q)
-    freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
-    lowest = q.resample(time=freq).min()
-    return build_yearly_result({"q_min": (lowest, "m3 s-1")}, missing)
-
-
-def calculate_q30min(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly lowest 30-day mean discharge; a window belongs to its last day."""
-    q = _prepare_discharge(q)
-    freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
-    lowest = q.rolling(time=30).mean().resample(time=freq).min()
-    return build_yearly_result({"q30min": (lowest, "m3 s-1")}, missing)
-
-
-def calculate_q3max(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly highest 3-day mean discharge; a window belongs to its last day."""
-    q = _prepare_discharge(q)
-    freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
-    highest = q.rolling(time=3).mean().resample(time=freq).max()
-    return build_yearly_result({"q3max": (highest, "m3 s-1")}, missing)
-
-
-def calculate_q7max(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute yearly highest 7-day mean discharge; a window belongs to its last day."""
-    q = _prepare_discharge(q)
-    freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
-    highest = q.rolling(time=7).mean().resample(time=freq).max()
-    return build_yearly_result({"q7max": (highest, "m3 s-1")}, missing)
-
-
-def _calculate_yearly_exceeded_flow(
-    q: xr.DataArray, percent: int, year_start_month: int
+def calculate_q_highest(
+    q: xr.DataArray, year_start_month: int = 1, *, days: int
 ) -> xr.Dataset:
+    """Compute yearly highest mean discharge over a number of days.
+
+    The result is q_max for 1 day and, for example, q3max for 3 days.
+    """
+    q = _prepare_discharge(q)
+    freq = get_year_start_freq(year_start_month)
+    highest = _calculate_window_means(q, days).resample(time=freq).max()
+    name = "q_max" if days == 1 else f"q{days}max"
+    return build_yearly_result({name: (highest, "m3 s-1")}, count_missing_days(q, freq))
+
+
+def calculate_q_lowest(
+    q: xr.DataArray, year_start_month: int = 1, *, days: int
+) -> xr.Dataset:
+    """Compute yearly lowest mean discharge over a number of days.
+
+    The result is q_min for 1 day and, for example, q7min for 7 days.
+    """
+    q = _prepare_discharge(q)
+    freq = get_year_start_freq(year_start_month)
+    lowest = _calculate_window_means(q, days).resample(time=freq).min()
+    name = "q_min" if days == 1 else f"q{days}min"
+    return build_yearly_result({name: (lowest, "m3 s-1")}, count_missing_days(q, freq))
+
+
+def calculate_q_exceeded(
+    q: xr.DataArray, year_start_month: int = 1, *, percent: int
+) -> xr.Dataset:
+    """Compute the discharge exceeded on a percentage of the days of each year.
+
+    The result is named q95 for 95 percent.
+    """
     q = gather_time(_prepare_discharge(q))
     freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(q, freq)
     flow = q.resample(time=freq).map(
         lambda year: _exceeded_flow(year, [percent]).isel(quantile=0, drop=True)
     )
-    return build_yearly_result({f"q{percent}": (flow, "m3 s-1")}, missing)
-
-
-def calculate_q95(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute the discharge exceeded on 95% of the days of each year."""
-    return _calculate_yearly_exceeded_flow(q, 95, year_start_month)
-
-
-def calculate_q90(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute the discharge exceeded on 90% of the days of each year."""
-    return _calculate_yearly_exceeded_flow(q, 90, year_start_month)
-
-
-def calculate_q10(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute the discharge exceeded on 10% of the days of each year."""
-    return _calculate_yearly_exceeded_flow(q, 10, year_start_month)
-
-
-def calculate_q5(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
-    """Compute the discharge exceeded on 5% of the days of each year."""
-    return _calculate_yearly_exceeded_flow(q, 5, year_start_month)
+    return build_yearly_result(
+        {f"q{percent}": (flow, "m3 s-1")}, count_missing_days(q, freq)
+    )
 
 
 def calculate_flashiness(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:

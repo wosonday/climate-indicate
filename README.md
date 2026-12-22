@@ -150,7 +150,7 @@ AEP 5% là trị số có 5% khả năng bị vượt trong một năm bất k�
 
 ### Quy tắc thêm cho cực đoan
 
-- Các chỉ số năm mới cho `NaN` khi năm thiếu quá 15 ngày. `rx5day` và `aep_rx5day` vẫn cần năm đủ mọi ngày.
+- Mọi chỉ số mưa theo năm cho `NaN` khi năm thiếu quá 15 ngày. Năm thiếu ít ngày hơn vẫn có thể bỏ sót trận mưa lớn, nên hãy xem cột `_missing_days`.
 - `cdd`, `cwd`, `hot_spell` và các cột `_spell` giữ nguyên độ dài khi đợt vắt qua đầu năm. Ngày thiếu làm đứt đợt.
 - Hai đợt lũ được tính riêng khi cách nhau từ 5 ngày trở lên; mỗi đợt thuộc năm nó bắt đầu.
 - `spi_drought` và `sri_drought` gồm số tháng hạn (từ -1 trở xuống), hạn nặng (-1,5), hạn cực đoan (-2), đợt dài nhất, tổng mức thiếu hụt và trị số thấp nhất. Năm có tháng không xác định cho `NaN`.
@@ -168,6 +168,28 @@ Quy tắc cho nhiệt độ và độ ẩm:
 - `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Đây là kết quả chính.
 - Có số liệu giờ thì khai báo thêm `vpd_hourly` (trung bình ngày của VPD từng giờ) và `heat_index_hourly` (Heat Index giờ cao nhất trong ngày). Cùng tệp kết quả sẽ có thêm `vpd_hourly`, `heat_index_hourly_max`, `heat_index_hourly_days`; kết quả chính không đổi.
 - Heat Index không xác định từ 20 degC trở xuống.
+
+## Gọi trực tiếp từ Python
+
+Các chỉ số chỉ khác nhau một tham số dùng chung một hàm:
+
+```python
+from climflow.indices.precipitation import calculate_rx_nday
+from climflow.indices.streamflow import calculate_q_lowest
+
+rx7day = calculate_rx_nday(pr, days=7)                      # rx1day, rx3day, rx5day, ...
+q7min = calculate_q_lowest(q, year_start_month=6, days=7)   # q_min, q7min, q30min, ...
+```
+
+| Hàm | Chỉ số | Tham số |
+|---|---|---|
+| `calculate_rx_nday` | `rx1day`, `rx3day`, `rx5day` | `days` |
+| `calculate_heavy_rain` | `r95p`, `r99p` | `percentile` |
+| `calculate_q_highest` | `q_max`, `q3max`, `q7max` | `days` |
+| `calculate_q_lowest` | `q_min`, `q7min`, `q30min` | `days` |
+| `calculate_q_exceeded` | `q5`, `q10`, `q90`, `q95` | `percent` |
+| `calculate_temperature_extreme` | `txx`, `txn`, `tnx`, `tnn` | `name` |
+| `calculate_percentile_days` | `tx90p`, `tx10p`, `tn90p`, `tn10p` | `name` |
 
 ## Cách chạy
 
@@ -193,7 +215,7 @@ Trong thư mục `output.path`:
 - **Với đầu vào NetCDF:** mỗi chỉ số một tệp `<id>.nc`.
 - **`manifest.json`:** ghi lại trạng thái chạy (`status`), cấu hình đã giải quyết đường dẫn, đường dẫn dữ liệu đầu vào, danh sách tệp kết quả, cùng phiên bản của Python, `climflow`, `xclim`, `climate-indices`, `xarray` và `numpy` để tái lập kết quả.
 
-`rx5day` và `spi` đi kèm tỷ lệ ngày hợp lệ (`rx5day_valid_fraction`, `spi_<scale>_valid_fraction`); các chỉ số nhiệt độ và độ ẩm đi kèm số ngày thiếu.
+`spi` và `sri` đi kèm tỷ lệ ngày hợp lệ (`spi_<scale>_valid_fraction`); các chỉ số năm đi kèm số ngày thiếu (`rx5day_missing_days`).
 
 ## Quy tắc tính SPI cho dữ liệu thiếu và tháng khô
 

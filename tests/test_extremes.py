@@ -1,6 +1,7 @@
 """Tests of the extreme indices against slow, independent day-by-day counts."""
 
 from collections.abc import Callable
+from functools import partial
 from itertools import groupby
 
 import numpy as np
@@ -15,35 +16,39 @@ from climflow.indices import drought, precipitation, streamflow, temperature
 REFERENCE = (1981, 2010)
 Index = Callable[[xr.DataArray], xr.Dataset]
 RAIN: dict[str, Index] = {
-    "rx1day": precipitation.calculate_rx1day,
-    "rx3day": precipitation.calculate_rx3day,
+    "rx1day": partial(precipitation.calculate_rx_nday, days=1),
+    "rx3day": partial(precipitation.calculate_rx_nday, days=3),
     "prcptot": precipitation.calculate_prcptot,
     "sdii": precipitation.calculate_sdii,
     "cdd": precipitation.calculate_cdd,
     "cwd": precipitation.calculate_cwd,
-    "r95p": lambda pr: precipitation.calculate_r95p(pr, REFERENCE),
-    "r99p": lambda pr: precipitation.calculate_r99p(pr, REFERENCE),
+    "r95p": lambda pr: precipitation.calculate_heavy_rain(pr, REFERENCE, percentile=95),
+    "r99p": lambda pr: precipitation.calculate_heavy_rain(pr, REFERENCE, percentile=99),
     "r20mm": lambda pr: precipitation.calculate_rain_days(pr, [20]),
 }
 TEMPERATURE: dict[str, Index] = {
-    "txn": temperature.calculate_txn,
-    "tnx": temperature.calculate_tnx,
+    "txn": partial(temperature.calculate_temperature_extreme, name="txn"),
+    "tnx": partial(temperature.calculate_temperature_extreme, name="tnx"),
     "hot_spell": temperature.calculate_hot_spell,
     "cold_days": temperature.calculate_cold_days,
     "tropical_nights": temperature.calculate_tropical_nights,
-    "tx10p": lambda t: temperature.calculate_tx10p(t, REFERENCE),
-    "tn90p": lambda t: temperature.calculate_tn90p(t, REFERENCE),
+    "tx10p": lambda t: temperature.calculate_percentile_days(
+        t, REFERENCE, name="tx10p"
+    ),
+    "tn90p": lambda t: temperature.calculate_percentile_days(
+        t, REFERENCE, name="tn90p"
+    ),
     "wsdi": lambda t: temperature.calculate_wsdi(t, REFERENCE),
     "csdi": lambda t: temperature.calculate_csdi(t, REFERENCE),
 }
 FLOW: dict[str, Index] = {
-    "q_min": streamflow.calculate_q_min,
-    "q30min": streamflow.calculate_q30min,
-    "q3max": streamflow.calculate_q3max,
-    "q7max": streamflow.calculate_q7max,
-    "q5": streamflow.calculate_q5,
-    "q10": streamflow.calculate_q10,
-    "q90": streamflow.calculate_q90,
+    "q_min": partial(streamflow.calculate_q_lowest, days=1),
+    "q30min": partial(streamflow.calculate_q_lowest, days=30),
+    "q3max": partial(streamflow.calculate_q_highest, days=3),
+    "q7max": partial(streamflow.calculate_q_highest, days=7),
+    "q5": partial(streamflow.calculate_q_exceeded, percent=5),
+    "q10": partial(streamflow.calculate_q_exceeded, percent=10),
+    "q90": partial(streamflow.calculate_q_exceeded, percent=90),
     "flashiness": streamflow.calculate_flashiness,
     "high_flow_days": lambda q: streamflow.calculate_high_flow(q, REFERENCE),
     "low_flow_days": lambda q: streamflow.calculate_low_flow(q, REFERENCE),
@@ -199,7 +204,7 @@ def test_rain_amounts_match_pandas() -> None:
 
 def test_heavy_rain_by_hand() -> None:
     rain = _create_rain()
-    result = precipitation.calculate_r95p(rain, REFERENCE)
+    result = precipitation.calculate_heavy_rain(rain, REFERENCE, percentile=95)
     reference = rain.sel(time=slice("1981", "2010")).values
     wet = np.sort(reference[reference >= 1])
     position = 0.95 * (wet.size + 1 / 3) + 1 / 3 - 1  # Hyndman and Fan, type 8
@@ -289,7 +294,7 @@ def test_threshold_needs_most_of_the_reference() -> None:
     q[: 365 * 7] = np.nan
     rain[: 365 * 7] = np.nan
     high = streamflow.calculate_high_flow(q, REFERENCE)
-    heavy = precipitation.calculate_r95p(rain, REFERENCE)
+    heavy = precipitation.calculate_heavy_rain(rain, REFERENCE, percentile=95)
     for result in (
         high.high_flow_days,
         high.high_flow_volume,
@@ -310,14 +315,20 @@ def test_flashiness_by_hand() -> None:
 
 def test_yearly_flow_windows_by_hand() -> None:
     q = _create(np.arange(1, 366), "m3 s-1")
-    assert streamflow.calculate_q_min(q).q_min.item() == 1
-    assert streamflow.calculate_q30min(q).q30min.item() == 15.5
-    assert streamflow.calculate_q3max(q).q3max.item() == 364
-    assert streamflow.calculate_q7max(q).q7max.item() == 362
+    assert streamflow.calculate_q_lowest(q, days=1).q_min.item() == 1
+    assert streamflow.calculate_q_lowest(q, days=30).q30min.item() == 15.5
+    assert streamflow.calculate_q_highest(q, days=3).q3max.item() == 364
+    assert streamflow.calculate_q_highest(q, days=7).q7max.item() == 362
     # Weibull positions of 366: exceeded on 5, 10 and 90% of days.
-    assert streamflow.calculate_q5(q).q5.item() == pytest.approx(347.7)
-    assert streamflow.calculate_q10(q).q10.item() == pytest.approx(329.4)
-    assert streamflow.calculate_q90(q).q90.item() == pytest.approx(36.6)
+    assert streamflow.calculate_q_exceeded(q, percent=5).q5.item() == pytest.approx(
+        347.7
+    )
+    assert streamflow.calculate_q_exceeded(q, percent=10).q10.item() == pytest.approx(
+        329.4
+    )
+    assert streamflow.calculate_q_exceeded(q, percent=90).q90.item() == pytest.approx(
+        36.6
+    )
 
 
 def test_temperature_counts_by_hand() -> None:
@@ -326,8 +337,8 @@ def test_temperature_counts_by_hand() -> None:
     assert (cold.cold_days.item(), cold.cold_spell.item()) == (5, 5)
     assert temperature.calculate_tropical_nights(t).tropical_nights.item() == 260
     assert temperature.calculate_hot_spell(t).hot_spell.item() == 60
-    assert temperature.calculate_txn(t).txn.item() == 15
-    assert temperature.calculate_tnx(t).tnx.item() == 35
+    assert temperature.calculate_temperature_extreme(t, name="txn").txn.item() == 15
+    assert temperature.calculate_temperature_extreme(t, name="tnx").tnx.item() == 35
 
 
 def test_drought_summary_by_hand() -> None:

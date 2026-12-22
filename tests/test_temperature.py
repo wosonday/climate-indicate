@@ -1,5 +1,7 @@
 """Tests for temperature extreme indices."""
 
+from functools import partial
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -13,11 +15,14 @@ from climflow.indices.temperature import (
     MAX_MISSING_DAYS_PER_YEAR,
     calculate_dtr,
     calculate_hot_days,
-    calculate_tn10p,
-    calculate_tnn,
-    calculate_tx90p,
-    calculate_txx,
+    calculate_percentile_days,
+    calculate_temperature_extreme,
 )
+
+calculate_txx = partial(calculate_temperature_extreme, name="txx")
+calculate_tnn = partial(calculate_temperature_extreme, name="tnn")
+calculate_tx90p = partial(calculate_percentile_days, name="tx90p")
+calculate_tn10p = partial(calculate_percentile_days, name="tn10p")
 
 REFERENCE = (1981, 2010)
 

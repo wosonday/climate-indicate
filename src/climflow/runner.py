@@ -6,6 +6,7 @@ import platform
 import shutil
 import tempfile
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -43,13 +44,10 @@ from climflow.indices.humidity import (
 from climflow.indices.precipitation import (
     calculate_cdd,
     calculate_cwd,
+    calculate_heavy_rain,
     calculate_prcptot,
-    calculate_r95p,
-    calculate_r99p,
     calculate_rain_days,
-    calculate_rx1day,
-    calculate_rx3day,
-    calculate_rx5day,
+    calculate_rx_nday,
     calculate_sdii,
 )
 from climflow.indices.return_levels import calculate_aep
@@ -59,17 +57,10 @@ from climflow.indices.streamflow import (
     calculate_flow_duration,
     calculate_high_flow,
     calculate_low_flow,
-    calculate_q3max,
-    calculate_q5,
-    calculate_q7max,
-    calculate_q7min,
-    calculate_q10,
-    calculate_q30min,
-    calculate_q90,
-    calculate_q95,
-    calculate_q_max,
+    calculate_q_exceeded,
+    calculate_q_highest,
+    calculate_q_lowest,
     calculate_q_mean,
-    calculate_q_min,
 )
 from climflow.indices.temperature import (
     calculate_cold_days,
@@ -77,15 +68,9 @@ from climflow.indices.temperature import (
     calculate_dtr,
     calculate_hot_days,
     calculate_hot_spell,
-    calculate_tn10p,
-    calculate_tn90p,
-    calculate_tnn,
-    calculate_tnx,
+    calculate_percentile_days,
+    calculate_temperature_extreme,
     calculate_tropical_nights,
-    calculate_tx10p,
-    calculate_tx90p,
-    calculate_txn,
-    calculate_txx,
     calculate_wsdi,
 )
 from climflow.quality import check_reference_coverage
@@ -102,30 +87,30 @@ _TRACKED_PACKAGES = (
 
 # Indices without options, grouped by the arguments that follow the input data.
 _YEARLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
-    "rx5day": calculate_rx5day,
-    "txx": calculate_txx,
-    "tnn": calculate_tnn,
+    "rx1day": partial(calculate_rx_nday, days=1),
+    "rx3day": partial(calculate_rx_nday, days=3),
+    "rx5day": partial(calculate_rx_nday, days=5),
+    "txx": partial(calculate_temperature_extreme, name="txx"),
+    "txn": partial(calculate_temperature_extreme, name="txn"),
+    "tnx": partial(calculate_temperature_extreme, name="tnx"),
+    "tnn": partial(calculate_temperature_extreme, name="tnn"),
+    "q_max": partial(calculate_q_highest, days=1),
+    "q3max": partial(calculate_q_highest, days=3),
+    "q7max": partial(calculate_q_highest, days=7),
+    "q_min": partial(calculate_q_lowest, days=1),
+    "q7min": partial(calculate_q_lowest, days=7),
+    "q30min": partial(calculate_q_lowest, days=30),
+    "q5": partial(calculate_q_exceeded, percent=5),
+    "q10": partial(calculate_q_exceeded, percent=10),
+    "q90": partial(calculate_q_exceeded, percent=90),
+    "q95": partial(calculate_q_exceeded, percent=95),
     "dtr": calculate_dtr,
     "q_mean": calculate_q_mean,
-    "q_max": calculate_q_max,
-    "q7min": calculate_q7min,
-    "q95": calculate_q95,
     "bfi": calculate_bfi,
-    "rx1day": calculate_rx1day,
-    "rx3day": calculate_rx3day,
     "prcptot": calculate_prcptot,
     "sdii": calculate_sdii,
     "cdd": calculate_cdd,
     "cwd": calculate_cwd,
-    "txn": calculate_txn,
-    "tnx": calculate_tnx,
-    "q_min": calculate_q_min,
-    "q30min": calculate_q30min,
-    "q3max": calculate_q3max,
-    "q7max": calculate_q7max,
-    "q5": calculate_q5,
-    "q10": calculate_q10,
-    "q90": calculate_q90,
     "flashiness": calculate_flashiness,
 }
 _MONTHLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
@@ -141,14 +126,14 @@ _THRESHOLD_INDICES: dict[str, Callable[..., xr.Dataset]] = {
 # Yearly extremes whose probability is that of a low value.
 _LOWEST_EXTREMES = {"aep_tnn", "aep_q7min", "aep_q30min"}
 _REFERENCE_INDICES: dict[str, Callable[..., xr.Dataset]] = {
-    "tx90p": calculate_tx90p,
-    "tn10p": calculate_tn10p,
-    "tx10p": calculate_tx10p,
-    "tn90p": calculate_tn90p,
+    "tx90p": partial(calculate_percentile_days, name="tx90p"),
+    "tx10p": partial(calculate_percentile_days, name="tx10p"),
+    "tn90p": partial(calculate_percentile_days, name="tn90p"),
+    "tn10p": partial(calculate_percentile_days, name="tn10p"),
+    "r95p": partial(calculate_heavy_rain, percentile=95),
+    "r99p": partial(calculate_heavy_rain, percentile=99),
     "wsdi": calculate_wsdi,
     "csdi": calculate_csdi,
-    "r95p": calculate_r95p,
-    "r99p": calculate_r99p,
 }
 
 

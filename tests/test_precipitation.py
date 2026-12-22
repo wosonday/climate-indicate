@@ -1,14 +1,16 @@
+from functools import partial
+
 import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
 
-from climflow.indices.precipitation import calculate_rx5day
+from climflow.indices.precipitation import calculate_rx_nday
+
+calculate_rx5day = partial(calculate_rx_nday, days=5)
 
 
-def _sample_pr(
-    *, calendar: str = "standard", use_cftime: bool = False
-) -> xr.DataArray:
+def _sample_pr(*, calendar: str = "standard", use_cftime: bool = False) -> xr.DataArray:
     time = xr.date_range(
         "2001-01-01",
         "2002-12-31",
@@ -32,7 +34,7 @@ def test_known_values() -> None:
     out = calculate_rx5day(_sample_pr())
     assert out["rx5day"].values == pytest.approx([15.0, 50.0])
     assert out["rx5day"].attrs["units"] == "mm"
-    assert out["rx5day_valid_fraction"].values == pytest.approx([1.0, 1.0])
+    assert out["rx5day_missing_days"].values.tolist() == [0, 0]
 
 
 def test_missing_row_raises() -> None:
@@ -40,13 +42,23 @@ def test_missing_row_raises() -> None:
         calculate_rx5day(_sample_pr().drop_sel(time="2001-12-31"))
 
 
-def test_missing_day_blanks_only_its_year() -> None:
+def test_too_many_missing_days_blank_only_their_year() -> None:
     pr = _sample_pr()
-    pr[100] = np.nan
+    pr[100:115] = np.nan
+    assert calculate_rx5day(pr)["rx5day"].values == pytest.approx([15.0, 50.0])
+    pr[115] = np.nan
     out = calculate_rx5day(pr)
     assert np.isnan(out["rx5day"].values[0])
     assert out["rx5day"].values[1] == pytest.approx(50.0)
-    assert out["rx5day_valid_fraction"].values == pytest.approx([364 / 365, 1.0])
+    assert out["rx5day_missing_days"].values.tolist() == [16, 0]
+
+
+def test_window_needs_every_day() -> None:
+    pr = _sample_pr()
+    pr[12] = np.nan  # inside the wettest 5 days, 1 to 5 mm
+    out = calculate_rx5day(pr)
+    # Full windows start after the gap and hold only the 4 and 5 mm days.
+    assert out["rx5day"].values == pytest.approx([9.0, 50.0])
 
 
 def test_november_year_start() -> None:
@@ -83,7 +95,7 @@ def test_chunking_does_not_change_result() -> None:
     expected = calculate_rx5day(pr)
     chunked = calculate_rx5day(pr.chunk({"time": 100}))
     assert chunked["rx5day"].chunks is not None
-    assert chunked["rx5day_valid_fraction"].chunks is not None
+    assert chunked["rx5day_missing_days"].chunks is not None
     xr.testing.assert_allclose(chunked.compute(), expected)
 
 
@@ -91,7 +103,7 @@ def test_noleap_calendar() -> None:
     pr = _sample_pr(calendar="noleap", use_cftime=True)
     out = calculate_rx5day(pr)
     assert out["rx5day"].values == pytest.approx([15.0, 50.0])
-    assert out["rx5day_valid_fraction"].values == pytest.approx([1.0, 1.0])
+    assert out["rx5day_missing_days"].values.tolist() == [0, 0]
     assert out["rx5day"].time.dt.calendar == "noleap"
 
 
@@ -141,7 +153,7 @@ def test_non_standard_calendars_leap_year_2004(calendar: str, end_date: str) -> 
         name="pr",
     )
     out = calculate_rx5day(pr)
-    assert out["rx5day_valid_fraction"].values == pytest.approx([1.0])
+    assert out["rx5day_missing_days"].values.tolist() == [0]
     assert np.isfinite(out["rx5day"].values).all()
     assert out["rx5day"].values == pytest.approx([10.0])
     assert out["rx5day"].time.dt.calendar == calendar

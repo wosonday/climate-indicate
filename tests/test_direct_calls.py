@@ -1,13 +1,16 @@
 """Value rules hold when index functions are called directly from Python."""
 
 from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 import pytest
 import xarray as xr
 
 from climflow.indices.drought import calculate_monthly_total, calculate_spi
-from climflow.indices.precipitation import calculate_rx5day
+from climflow.indices.precipitation import calculate_rx_nday
+
+calculate_rx5day = partial(calculate_rx_nday, days=5)
 
 Index = Callable[[xr.DataArray], xr.DataArray | xr.Dataset]
 

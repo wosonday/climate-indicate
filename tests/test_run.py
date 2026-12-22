@@ -176,7 +176,7 @@ def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
     rx5_df = pd.read_csv(csv_rx5_path, dtype={"station": str})
     spi_df = pd.read_csv(csv_spi_path, dtype={"station": str})
 
-    assert list(rx5_df.columns) == ["time", "station", "rx5day", "rx5day_valid_fraction"]
+    assert list(rx5_df.columns) == ["time", "station", "rx5day", "rx5day_missing_days"]
     assert list(spi_df.columns) == [
         "time",
         "station",
@@ -197,7 +197,7 @@ def test_csv_and_netcdf_agree(tmp_path: Path) -> None:
         xr.open_dataset(tmp_path / "nc_out" / "rx5day.nc", engine="h5netcdf") as nc_rx5,
         xr.open_dataset(tmp_path / "nc_out" / "spi.nc", engine="h5netcdf") as nc_spi,
     ):
-        _assert_csv_matches_netcdf(rx5_df, nc_rx5, ("rx5day", "rx5day_valid_fraction"))
+        _assert_csv_matches_netcdf(rx5_df, nc_rx5, ("rx5day", "rx5day_missing_days"))
         _assert_csv_matches_netcdf(
             spi_df,
             nc_spi,
