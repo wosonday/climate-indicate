@@ -24,6 +24,8 @@ import xarray as xr
 
 DATASET = "reanalysis-era5-land-timeseries"
 UTC_OFFSET_HOURS = 7
+# Raise this number when a formula changes, so that old tiles are not reused.
+METHOD = 1
 UNITS = {"tas": "degC", "hurs": "%", "vpd": "kPa", "heat_index": "degC"}
 # Hourly limits. Tile attributes hold the extremes, and merge_tiles checks them, so
 # that one bad tile does not end a download.
@@ -105,14 +107,15 @@ def aggregate_to_days(hourly: xr.Dataset, first_year: int, last_year: int) -> xr
     days = days.assign_coords(time=expected[::24].astype("datetime64[ns]"))
     for name, units in UNITS.items():
         days[name].attrs["units"] = units
-    days.attrs = extremes
+    days.attrs = {**extremes, "method": METHOD}
     return days.astype("float32")
 
 
 def get_tenths(coordinate: xr.DataArray) -> np.ndarray:
     """Convert degrees to whole tenths and reject cells between ERA5-Land cells."""
-    tenths = np.rint(coordinate.values * 10).astype(int)
-    if np.abs(coordinate.values * 10 - tenths).max() > 0.01:
+    degrees = coordinate.values.astype(float) * 10
+    tenths = np.rint(degrees).astype(int)
+    if not np.abs(degrees - tenths).max() <= 0.01:
         raise ValueError(f"{coordinate.name} is not on the 0.1 degree ERA5-Land grid")
     if np.unique(tenths).size != tenths.size:
         raise ValueError(f"{coordinate.name} has duplicate cells")
@@ -121,6 +124,9 @@ def get_tenths(coordinate: xr.DataArray) -> np.ndarray:
 
 def find_cells_with_data(values: xr.DataArray) -> xr.DataArray:
     """Mark cells with at least one value, reading a few years at a time."""
+    for name in ("lat", "lon"):
+        if name not in values.coords:
+            raise ValueError(f"the grid has no {name!r} coordinate")
     found = xr.zeros_like(values.isel(time=0, drop=True), dtype=bool).load()
     for start in range(0, values.sizes["time"], 1000):
         found |= values.isel(time=slice(start, start + 1000)).notnull().any("time")
@@ -151,18 +157,7 @@ def build_request(tile: Tile, first_year: int, last_year: int) -> dict[str, obje
     }
 
 
-def open_archive(archive: Path, folder: Path, tile: Tile) -> xr.Dataset:
-    """Open the one NetCDF file in a CDS archive and check that no cell is missing."""
-    with zipfile.ZipFile(archive) as content:
-        names = content.namelist()
-        if len(names) != 1:
-            raise ValueError(f"expected one file in the archive, found {names}")
-        path = folder / "hourly.nc"
-        path.write_bytes(content.read(names[0]))
-    data = xr.open_dataset(path, engine="h5netcdf").rename(
-        valid_time="time", latitude="lat", longitude="lon"
-    )
-    data = data.sortby(["lat", "lon"])
+def check_cells(data: xr.Dataset, tile: Tile) -> None:
     expected = {
         "lat": range(tile.south, tile.north + 1),
         "lon": range(tile.west, tile.east + 1),
@@ -170,6 +165,33 @@ def open_archive(archive: Path, folder: Path, tile: Tile) -> xr.Dataset:
     for name, tenths in expected.items():
         if get_tenths(data[name]).tolist() != list(tenths):
             raise ValueError(f"{name} differs from the requested cells of {tile}")
+
+
+def check_saved_tile(path: Path, tile: Tile, years: tuple[int, int]) -> None:
+    """Refuse a tile from an earlier run that does not fit this run."""
+    days = np.arange(f"{years[0]}-01-01", f"{years[1] + 1}-01-01", dtype="datetime64[D]")
+    with xr.open_dataset(path, engine="h5netcdf") as data:
+        check_cells(data, tile)
+        # Tiles written before the attribute existed used method 1.
+        same_method = data.attrs.get("method", 1) == METHOD
+        same_units = all(data[name].attrs["units"] == UNITS[name] for name in UNITS)
+        if not (same_method and same_units and np.array_equal(data.time.values, days)):
+            raise ValueError(f"{path} is from another version; delete it to download again")
+
+
+def read_archive(archive: Path, folder: Path, tile: Tile) -> xr.Dataset:
+    """Load the one NetCDF file in a CDS archive and check that no cell is missing."""
+    with zipfile.ZipFile(archive) as content:
+        names = content.namelist()
+        if len(names) != 1:
+            raise ValueError(f"expected one file in the archive, found {names}")
+        path = folder / "hourly.nc"
+        path.write_bytes(content.read(names[0]))
+    with xr.open_dataset(path, engine="h5netcdf") as source:
+        data = source.load()
+    data = data.rename(valid_time="time", latitude="lat", longitude="lon")
+    data = data.sortby(["lat", "lon"])
+    check_cells(data, tile)
     return data
 
 
@@ -182,8 +204,7 @@ def fetch_tile(tile: Tile, years: tuple[int, int], target: Path) -> None:
         cdsapi.Client(quiet=True, progress=False).retrieve(
             DATASET, build_request(tile, *years), str(archive)
         )
-        with open_archive(archive, folder, tile) as hourly:
-            days = aggregate_to_days(hourly.load(), *years)
+        days = aggregate_to_days(read_archive(archive, folder, tile), *years)
     partial = target.with_suffix(".part")
     encoding = {name: {"zlib": True, "complevel": 4} for name in days.data_vars}
     days.to_netcdf(partial, engine="h5netcdf", encoding=encoding)
@@ -192,6 +213,7 @@ def fetch_tile(tile: Tile, years: tuple[int, int], target: Path) -> None:
 
 def merge_tiles(paths: list[Path], cells: xr.DataArray, target: Path) -> None:
     """Put the tiles on the given grid, keeping only the marked cells."""
+    cells = cells.transpose("lat", "lon")
     index = {name: get_tenths(cells[name]).tolist() for name in ("lat", "lon")}
     partial = target.with_suffix(".part")
     partial.unlink(missing_ok=True)
@@ -239,6 +261,8 @@ def main() -> None:
     parser.add_argument("last_year", type=int)
     args = parser.parse_args()
     years = (args.first_year, args.last_year)
+    if years[0] > years[1]:
+        parser.error("first_year is after last_year")
     with xr.open_dataset(args.grid, engine="h5netcdf") as data:
         cells = find_cells_with_data(data[args.variable])
     folder = args.output / f"tiles_{years[0]}_{years[1]}"
@@ -249,6 +273,7 @@ def main() -> None:
         path = folder / f"lat{tile.south}-{tile.north}_lon{tile.west}-{tile.east}.nc"
         if not path.exists():
             fetch_tile(tile, years, path)
+        check_saved_tile(path, tile, years)
         paths.append(path)
         print(f"{number}/{len(tiles)} {path.name}", flush=True)
     target = args.output / f"era5_land_daily_{years[0]}_{years[1]}.nc"

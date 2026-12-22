@@ -68,10 +68,10 @@ def _read_station(path: Path, cfg: InputConfig) -> pd.DataFrame:
     pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8}"
     if not table["date"].str.fullmatch(pattern, na=False).all():
         raise ValueError(message)
-    try:  # boundary: parse
-        dates = pd.DatetimeIndex(pd.to_datetime(table["date"], format="ISO8601"))
-    except ValueError as error:
-        raise ValueError(message) from error
+    parsed = pd.to_datetime(table["date"], format="ISO8601", errors="coerce")
+    if parsed.isna().any():
+        raise ValueError(message)
+    dates = pd.DatetimeIndex(parsed)
     _check_daily_steps(path.name, dates.sort_values())
     return pd.DataFrame(
         {
@@ -139,7 +139,7 @@ def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
             raise ValueError(f"{key}: grid dimensions differ from other variables")
         try:  # boundary: parse
             result = xr.merge([result, da], join="exact", compat="equals")
-        except ValueError as error:
+        except (xr.AlignmentError, xr.MergeError) as error:
             raise ValueError(
                 f"{key}: days or cells differ from other variables"
             ) from error

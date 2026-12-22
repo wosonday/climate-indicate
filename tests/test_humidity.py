@@ -356,6 +356,15 @@ def test_hourly_values_must_share_the_days() -> None:
     hurs = _constant_array(70, time, "hurs", "%")
     with pytest.raises(ValueError, match="align|index|days"):
         calculate_vpd(tas, hurs, _constant_array(2, time[1:], "vpd_hourly", "kPa"))
+    late = _constant_array(40, time[1:], "heat_index_hourly", "degC")
+    with pytest.raises(ValueError, match="align|index|days"):
+        calculate_heat_index(tas, hurs, heat_index_hourly=late)
+    gap = _constant_array(40, time, "heat_index_hourly", "degC").drop_isel(time=5)
+    with pytest.raises(ValueError, match="continuous daily"):
+        calculate_heat_index(tas, hurs, heat_index_hourly=gap)
+    fahrenheit = _constant_array(104, time, "heat_index_hourly", "degC")
+    with pytest.raises(ValueError, match="heat_index_hourly"):
+        calculate_heat_index(tas, hurs, heat_index_hourly=fahrenheit).load()
 
 
 @pytest.mark.parametrize(("missing", "kept"), [(15, True), (16, False)])

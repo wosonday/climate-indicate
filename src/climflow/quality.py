@@ -40,7 +40,7 @@ def _parse_units(
 ) -> Unit | None:
     try:  # boundary: parse
         parsed = units2pint(units)
-    except (PintError, ValueError, TokenError, NotImplementedError) as error:
+    except (PintError, ValueError, TokenError) as error:
         if has_fallback:
             return None
         raise ValueError(f"Invalid {name} units {units!r}") from error
@@ -137,11 +137,10 @@ def standardize_humidity(
     low, high = _HUMIDITY_RANGE
     errors = {f"hurs outside {low} to {high}%": (hurs < low) | (hurs > high)}
     if is_percent:
-        reduce_dims = [dim for dim in hurs.dims if dim != "station"]
-        present = hurs.notnull().any(dim=reduce_dims)
-        errors["hurs values never exceed 1.5% and may be fractions"] = present & ~(
-            hurs > 1.5
-        ).any(dim=reduce_dims)
+        # Station by station and cell by cell: one good series must not hide a bad one.
+        present = hurs.notnull().any(dim="time")
+        above = (hurs > 1.5).any(dim="time")
+        errors["hurs values never exceed 1.5% and may be fractions"] = present & ~above
     _check_values(hurs, errors)
     return validate_humidity_values(hurs)
 

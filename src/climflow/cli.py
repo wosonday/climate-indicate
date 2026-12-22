@@ -4,7 +4,7 @@ import argparse
 import logging
 import sys
 import warnings
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -67,26 +67,28 @@ def _format_error(error: ValueError | OSError | yaml.YAMLError) -> str:
     return str(error)
 
 
+def _load_runner() -> Callable[[Path], Path]:
+    with _quiet_cli_imports():
+        from climate_indices import logging_config
+
+        from climflow import runner
+
+    logging_config.configure_logging(log_level="WARNING")
+    logging.getLogger("climate_indices").setLevel(logging.WARNING)
+    return runner.run
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the climflow command-line interface."""
-    parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = _build_parser().parse_args(argv)
+    action = load_config if args.command == "validate" else _load_runner()
     try:  # boundary: ui
-        if args.command == "validate":
-            load_config(args.config)
-        else:
-            with _quiet_cli_imports():
-                from climate_indices import logging_config
-
-                from climflow import runner
-
-            logging_config.configure_logging(log_level="WARNING")
-            logging.getLogger("climate_indices").setLevel(logging.WARNING)
-            manifest_path = runner.run(args.config)
-            print(manifest_path)
+        result = action(args.config)
     except (ValueError, OSError, yaml.YAMLError) as error:
         print(_format_error(error), file=sys.stderr)
         return 1
+    if isinstance(result, Path):
+        print(result)
     return 0
 
 

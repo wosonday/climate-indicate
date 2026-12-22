@@ -300,3 +300,9 @@ def test_fraction_at_one_station_is_found() -> None:
     ).assign_coords(station=["A", "B"])
     with pytest.raises(ValueError, match="fractions at stations A$"):
         standardize_humidity(hurs)
+
+
+def test_fraction_in_one_grid_cell_is_found() -> None:
+    hurs = xr.concat([daily([0.8], units="%"), daily([80.0], units="%")], dim="lon")
+    with pytest.raises(ValueError, match="fractions"):
+        standardize_humidity(hurs)

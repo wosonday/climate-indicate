@@ -162,7 +162,6 @@ def run(config_path: Path) -> Path:
     staging_dir = Path(
         tempfile.mkdtemp(prefix=f".{output_dir.name}.tmp-", dir=output_dir.parent)
     )
-    committed = False
     try:
         output_files: list[str] = []
         extension = ".csv" if cfg.input.format == "csv" else ".nc"
@@ -179,8 +178,7 @@ def run(config_path: Path) -> Path:
         if output_dir.exists():
             output_dir.rmdir()
         staging_dir.rename(output_dir)
-        committed = True
     finally:
-        if not committed and staging_dir.exists():
+        if staging_dir.exists():
             shutil.rmtree(staging_dir)
     return output_dir / "manifest.json"

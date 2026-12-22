@@ -1,4 +1,5 @@
 import importlib.util
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -128,7 +129,10 @@ def test_cell_missing_on_the_first_day_is_kept() -> None:
     values = xr.DataArray(
         [[[np.nan, np.nan]], [[1.0, np.nan]]], dims=("time", "lat", "lon")
     )
+    values = values.assign_coords(lat=[8.9], lon=[101.0, 101.1])
     assert era5.find_cells_with_data(values).values.tolist() == [[True, False]]
+    late = xr.concat([values * np.nan] * 600 + [values], dim="time")
+    assert era5.find_cells_with_data(late).values.tolist() == [[True, False]]
 
 
 def test_heat_index_is_the_hottest_hour() -> None:
@@ -170,3 +174,79 @@ def test_tile_in_the_sea_stays_missing(tmp_path: Path) -> None:
     era5.merge_tiles([path], create_grid(), tmp_path / "merged.nc")
     with xr.open_dataset(tmp_path / "merged.nc", engine="h5netcdf") as merged:
         assert merged.hurs.isnull().all()
+
+
+def test_simple_heat_index_is_averaged_with_the_temperature() -> None:
+    # The weather service averages the simple formula with the temperature before
+    # comparing with 80 degF: 79 degF at 90% gives 79.9 degF, so no regression.
+    tas, hurs = xr.DataArray((79 - 32) / 1.8), xr.DataArray(90.0)
+    simple = 0.5 * (79 + 61 + 11 * 1.2 + 90 * 0.094)
+    expected = ((simple + 79) / 2 - 32) / 1.8
+    actual = era5.calculate_hourly_heat_index(tas, hurs)
+    assert actual.item() == pytest.approx(expected)
+
+
+def test_request_has_the_day_before_and_both_variables() -> None:
+    request = era5.build_request(era5.Tile(89, 89, 1010, 1010), 1980, 2014)
+    assert request["date"] == ["1979-12-31/2014-12-31"]
+    assert request["variable"] == ["2m_temperature", "2m_dewpoint_temperature"]
+
+
+def test_slight_supersaturation_becomes_saturation() -> None:
+    days = era5.aggregate_to_days(
+        hourly(np.full(SIZE, 293.15), np.full(SIZE, 293.25)), 2001, 2001
+    )
+    assert (days.hurs == 100).all()
+    assert (days.vpd == 0).all()
+
+
+def test_archive_with_a_missing_row_is_rejected(tmp_path: Path) -> None:
+    source, archive = tmp_path / "source.nc", tmp_path / "tile.zip"
+    values = np.arange(4.0).reshape(1, 2, 2)
+    xr.Dataset(
+        {"t2m": (("valid_time", "latitude", "longitude"), values)},
+        coords={"valid_time": [0], "latitude": [9.0, 8.9], "longitude": [101.0, 101.1]},
+    ).to_netcdf(source, engine="h5netcdf")
+    with zipfile.ZipFile(archive, "w") as content:
+        content.write(source, "data.nc")
+    tile = era5.Tile(89, 90, 1010, 1011)
+    data = era5.read_archive(archive, tmp_path, tile)
+    assert data.t2m.sel(lat=8.9, lon=101.0, method="nearest").item() == 2
+    with pytest.raises(ValueError, match="lat differs"):
+        era5.read_archive(archive, tmp_path, tile._replace(south=88))
+
+
+def test_saved_tile_must_fit_the_run(tmp_path: Path) -> None:
+    tile, path = era5.Tile(89, 89, 1010, 1010), tmp_path / "tile.nc"
+    days = era5.aggregate_to_days(
+        hourly(np.full(SIZE, 293.15), np.full(SIZE, 283.15)), 2001, 2001
+    ).expand_dims(lat=[8.9], lon=[101.0])
+    days.to_netcdf(path, engine="h5netcdf")
+    era5.check_saved_tile(path, tile, (2001, 2001))
+    with pytest.raises(ValueError, match="another version"):
+        era5.check_saved_tile(path, tile, (2001, 2002))
+    with pytest.raises(ValueError, match="lon differs"):
+        era5.check_saved_tile(path, tile._replace(east=1011), (2001, 2001))
+    old = tmp_path / "old.nc"
+    days.assign_attrs(method=era5.METHOD - 1).to_netcdf(old, engine="h5netcdf")
+    with pytest.raises(ValueError, match="another version"):
+        era5.check_saved_tile(old, tile, (2001, 2001))
+
+
+def test_grid_needs_coordinates_and_small_integers_do_not_overflow() -> None:
+    values = xr.DataArray(np.ones((1, 1, 1)), dims=("time", "lat", "lon"))
+    with pytest.raises(ValueError, match="no 'lat' coordinate"):
+        era5.find_cells_with_data(values)
+    lon = xr.DataArray(np.array([106], "int8"), dims="lon", name="lon")
+    assert era5.get_tenths(lon).tolist() == [1060]
+
+
+def test_tiles_with_different_days_are_not_merged(tmp_path: Path) -> None:
+    paths = [tmp_path / "a.nc", tmp_path / "b.nc"]
+    write_tile(paths[0], (89, 89, 1010, 1010))
+    write_tile(tmp_path / "source.nc", (90, 92, 1017, 1019))
+    with xr.open_dataset(tmp_path / "source.nc", engine="h5netcdf") as data:
+        later = data.assign_coords(time=data.time + np.timedelta64(1, "D"))
+        later.to_netcdf(paths[1], engine="h5netcdf")
+    with pytest.raises(ValueError, match="days differ"):
+        era5.merge_tiles(paths, create_grid(), tmp_path / "merged.nc")
