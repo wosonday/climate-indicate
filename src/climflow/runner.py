@@ -14,6 +14,7 @@ import xarray as xr
 from climflow.config import (
     HOURLY_VARIABLES,
     INDEX_VARIABLES,
+    FlowDurationConfig,
     HeatIndexConfig,
     HotDaysConfig,
     IndexConfig,
@@ -21,13 +22,21 @@ from climflow.config import (
     SpiConfig,
     load_config,
 )
-from climflow.indices.drought import calculate_spi
+from climflow.indices.drought import calculate_spi, calculate_sri
 from climflow.indices.humidity import (
     calculate_heat_index,
     calculate_hurs_mean,
     calculate_vpd,
 )
 from climflow.indices.precipitation import calculate_rx5day
+from climflow.indices.streamflow import (
+    calculate_bfi,
+    calculate_flow_duration,
+    calculate_q7min,
+    calculate_q95,
+    calculate_q_max,
+    calculate_q_mean,
+)
 from climflow.indices.temperature import (
     calculate_dtr,
     calculate_hot_days,
@@ -54,6 +63,11 @@ _YEARLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
     "txx": calculate_txx,
     "tnn": calculate_tnn,
     "dtr": calculate_dtr,
+    "q_mean": calculate_q_mean,
+    "q_max": calculate_q_max,
+    "q7min": calculate_q7min,
+    "q95": calculate_q95,
+    "bfi": calculate_bfi,
 }
 _MONTHLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
     "hurs_mean": calculate_hurs_mean,
@@ -82,18 +96,20 @@ def _format_date(value: Any) -> str:
 
 def _write_csv(dataset: xr.Dataset, path: Path) -> None:
     var_names = [str(name) for name in dataset.data_vars]
+    first = "time" if "time" in dataset.dims else "exceedance"
     frame = (
         dataset.reset_coords(drop=True)
-        .to_dataframe(dim_order=("time", "station"))
+        .to_dataframe(dim_order=(first, "station"))
         .reset_index()
     )
-    frame["time"] = frame["time"].map(_format_date)
+    if first == "time":
+        frame["time"] = frame["time"].map(_format_date)
     frame["station"] = frame["station"].astype(str)
-    frame[["time", "station", *var_names]].to_csv(path, index=False, na_rep="")
+    frame[[first, "station", *var_names]].to_csv(path, index=False, na_rep="")
 
 
 def _write_result(dataset: xr.Dataset, path: Path, input_format: str) -> None:
-    if input_format == "csv":
+    if input_format != "netcdf":
         _write_csv(dataset, path)
     else:
         dataset.to_netcdf(path, engine="h5netcdf")
@@ -114,15 +130,24 @@ def _compute_index(
         return calculate_heat_index(
             dataset["tas"], dataset["hurs"], index.threshold, month, **hourly
         )
+    if isinstance(index, FlowDurationConfig):
+        return calculate_flow_duration(dataset["q"], index.exceedance)
     if index.id in _YEARLY_INDICES:
         return _YEARLY_INDICES[index.id](*inputs, month)
     if index.id in _MONTHLY_INDICES:
         return _MONTHLY_INDICES[index.id](*inputs, **hourly)
+    return _compute_reference_index(inputs[0], index, cfg)
+
+
+def _compute_reference_index(
+    da: xr.DataArray, index: IndexConfig, cfg: RunConfig
+) -> xr.Dataset:
     if cfg.reference_period is None:
         raise ValueError(f"Index {index.id!r} requires 'reference_period'.")
     if isinstance(index, SpiConfig):
-        return calculate_spi(dataset["pr"], index.scales, cfg.reference_period)
-    return _PERCENTILE_INDICES[index.id](*inputs, cfg.reference_period, month)
+        calculate = calculate_spi if index.id == "spi" else calculate_sri
+        return calculate(da, index.scales, cfg.reference_period)
+    return _PERCENTILE_INDICES[index.id](da, cfg.reference_period, cfg.year_start_month)
 
 
 def _collect_versions() -> dict[str, str]:
@@ -164,7 +189,7 @@ def run(config_path: Path) -> Path:
     )
     try:
         output_files: list[str] = []
-        extension = ".csv" if cfg.input.format == "csv" else ".nc"
+        extension = ".nc" if cfg.input.format == "netcdf" else ".csv"
         with read_dataset(cfg.input) as dataset:
             if cfg.reference_period is not None:
                 check_reference_coverage(dataset.time, cfg.reference_period)

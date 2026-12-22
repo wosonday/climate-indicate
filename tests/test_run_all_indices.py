@@ -22,9 +22,12 @@ UNITS = {
     "hurs": "%",
     "vpd_hourly": "kPa",
     "heat_index_hourly": "degC",
+    "q": "m3 s-1",
 }
 OPTIONS: dict[str, dict[str, Any]] = {
     "spi": {"scales": [1, 3]},
+    "sri": {"scales": [3]},
+    "flow_duration": {"exceedance": [5, 95]},
     "hot_days": {"threshold": 33.0},
     "heat_index": {"threshold": 38.0},
 }
@@ -44,6 +47,7 @@ def _create_weather() -> xr.Dataset:
         "hurs": rng.uniform(55, 95, shape),
         "vpd_hourly": rng.uniform(0.2, 3, shape),
         "heat_index_hourly": tas + rng.uniform(4, 14, shape),
+        "q": rng.gamma(2, 50, shape),
     }
     return xr.Dataset(
         {
@@ -105,10 +109,11 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
 @pytest.mark.parametrize("index_id", list(INDEX_VARIABLES))
 def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
     csv_folder, netcdf_folder = results
-    table = pd.read_csv(
-        csv_folder / f"{index_id}.csv", dtype={"station": str}, parse_dates=["time"]
-    )
-    from_csv = table.set_index(["time", "station"]).to_xarray()
+    table = pd.read_csv(csv_folder / f"{index_id}.csv", dtype={"station": str})
+    axis = "exceedance" if index_id == "flow_duration" else "time"
+    if axis == "time":
+        table["time"] = pd.to_datetime(table["time"])
+    from_csv = table.set_index([axis, "station"]).to_xarray()
     with xr.open_dataset(netcdf_folder / f"{index_id}.nc", engine="h5netcdf") as data:
         from_netcdf = data.load()
     assert set(from_csv.data_vars) == set(from_netcdf.data_vars)
@@ -116,7 +121,7 @@ def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
         assert expected.attrs["units"]
         assert expected.notnull().any()
         actual = from_csv[name].sel(station=expected.station)
-        np.testing.assert_array_equal(actual.time, expected.time)
+        np.testing.assert_array_equal(actual[axis], expected[axis])
         np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
 
 

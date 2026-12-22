@@ -1,4 +1,4 @@
-"""Calculate monthly precipitation and the standardized precipitation index."""
+"""Calculate monthly rainfall and the standardized precipitation and runoff indices."""
 
 from collections.abc import Sequence
 
@@ -12,14 +12,15 @@ from climflow.quality import (
     check_daily_axis,
     check_precipitation_units,
     check_reference_coverage,
+    check_units,
+    validate_discharge_values,
     validate_rain_values,
 )
 
 
-def _calculate_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
-    fraction = calculate_valid_fraction(pr, "MS")
-    totals = pr.resample(time="MS").sum().where(fraction == 1)
-    return totals.assign_attrs(units="mm"), fraction
+def _calculate_monthly_sums(daily: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
+    fraction = calculate_valid_fraction(daily, "MS")
+    return daily.resample(time="MS").sum().where(fraction == 1), fraction
 
 
 def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
@@ -27,14 +28,14 @@ def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     check_daily_axis(pr)
     check_precipitation_units(pr)
     pr = validate_rain_values(pr)
-    totals, _ = _calculate_monthly_rainfall(pr)
-    return totals
+    totals, _ = _calculate_monthly_sums(pr)
+    return totals.assign_attrs(units="mm")
 
 
 def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
-    """Return a boolean array of length 12, True where SPI must be NaN.
+    """Return a boolean array of length 12, True where the index must be NaN.
 
-    reference_totals has shape (reference years, 12): accumulated rainfall in mm
+    reference_totals has shape (reference years, 12): accumulated rainfall or runoff
     per calendar month, NaN where the accumulation is incomplete.
     Column 0 is January and column 11 is December.
     """
@@ -67,15 +68,32 @@ def calculate_spi(
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
     check_daily_axis(pr)
     check_precipitation_units(pr)
-    pr = validate_rain_values(pr)
-    check_reference_coverage(pr, reference_period)
+    return _standardize(validate_rain_values(pr), scales, reference_period, "spi")
+
+
+def calculate_sri(
+    q: xr.DataArray, scales: Sequence[int], reference_period: tuple[int, int]
+) -> xr.Dataset:
+    """Calculate the standardized runoff index: the SPI method on monthly flow volume."""
+    check_daily_axis(q)
+    check_units(q, "m3 s-1")
+    return _standardize(validate_discharge_values(q), scales, reference_period, "sri")
+
+
+def _standardize(
+    daily: xr.DataArray,
+    scales: Sequence[int],
+    reference_period: tuple[int, int],
+    name: str,
+) -> xr.Dataset:
+    check_reference_coverage(daily, reference_period)
     start, end = reference_period
-    months = pr.time.dt.year * 12 + pr.time.dt.month
+    months = daily.time.dt.year * 12 + daily.time.dt.month
     required = np.arange(start * 12 + 1, (end + 1) * 12 + 1)
     if not np.isin(required, months.values).all():
         raise ValueError(f"Data must cover every month of {start}-{end}")
 
-    totals, fraction = _calculate_monthly_rainfall(pr)
+    totals, fraction = _calculate_monthly_sums(daily)
     first_year = int(totals.time.dt.year[0])
     padding = int(totals.time.dt.month[0]) - 1
     if padding:
@@ -83,8 +101,8 @@ def calculate_spi(
             start=f"{first_year:04d}-01-01",
             periods=totals.sizes["time"] + padding,
             freq="MS",
-            calendar=pr.time.dt.calendar,
-            use_cftime=isinstance(pr.indexes["time"], xr.CFTimeIndex),
+            calendar=daily.time.dt.calendar,
+            use_cftime=isinstance(daily.indexes["time"], xr.CFTimeIndex),
         )
         totals = totals.reindex(time=months_from_january)
     if totals.chunks is not None:
@@ -117,6 +135,6 @@ def calculate_spi(
             if scale == 1
             else valid_days.rolling(time=scale).sum() / days.rolling(time=scale).sum()
         )
-        result[f"spi_{scale}"] = spi.assign_attrs(units="1")
-        result[f"spi_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
+        result[f"{name}_{scale}"] = spi.assign_attrs(units="1")
+        result[f"{name}_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
     return result

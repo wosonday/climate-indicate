@@ -183,6 +183,20 @@ def validate_rain_values(pr: xr.DataArray) -> xr.DataArray:
     )
 
 
+def standardize_discharge(
+    da: xr.DataArray, declared_units: str | None = None
+) -> xr.DataArray:
+    """Convert discharge to m3 s-1 and reject infinite or negative values."""
+    q, _ = _convert_units(da, "q", "m3 s-1", declared_units)
+    _check_values(q, {"q is negative or infinite": (q < 0) | (q == np.inf)})
+    return q
+
+
+def validate_discharge_values(q: xr.DataArray) -> xr.DataArray:
+    """Reject infinite or negative discharge; lazy input raises when computed."""
+    return _validate_range(q, 0, np.finfo(float).max, "discharge (m3 s-1)")
+
+
 def _validate_range_block(
     values: np.ndarray, low: float, high: float, label: str
 ) -> np.ndarray:

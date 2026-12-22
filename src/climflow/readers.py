@@ -10,11 +10,13 @@ from climflow.config import HOURLY_VARIABLES, InputConfig
 from climflow.quality import (
     rename_cell_coordinates,
     standardize_daily_time,
+    standardize_discharge,
     standardize_hourly_summary,
     standardize_humidity,
     standardize_precipitation,
     standardize_temperature,
 )
+from climflow.swat import read_swat_reaches
 
 
 def _read_table(
@@ -146,15 +148,30 @@ def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
     return result
 
 
+def _read_swat(cfg: InputConfig) -> xr.Dataset:
+    if cfg.path is None or cfg.reaches is None:
+        raise ValueError("SWAT input requires path and reaches")
+    column = cfg.variables["q"].name
+    return xr.Dataset({"q": read_swat_reaches(cfg.path, cfg.reaches, column)})
+
+
+def _read_raw(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
+    if cfg.format == "swat":
+        return _read_swat(cfg)
+    return _read_csv(cfg) if cfg.format == "csv" else _read_netcdf(cfg, files)
+
+
 def read_dataset(cfg: InputConfig) -> xr.Dataset:
     """Read daily data in canonical units with time first and gaps filled by NaN."""
     with ExitStack() as files:
-        raw = _read_csv(cfg) if cfg.format == "csv" else _read_netcdf(cfg, files)
+        raw = _read_raw(cfg, files)
         variables: dict[str, xr.DataArray] = {}
         for key, variable in cfg.variables.items():
             daily = standardize_daily_time(raw[key])
             if key == "pr":
                 variables[key] = standardize_precipitation(daily, variable.units)
+            elif key == "q":
+                variables[key] = standardize_discharge(daily, variable.units)
             elif key == "hurs":
                 variables[key] = standardize_humidity(daily, variable.units)
             elif key in HOURLY_VARIABLES.values():

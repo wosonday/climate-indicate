@@ -251,7 +251,7 @@ def test_large_grid_has_bounded_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
         return totals, xr.ones_like(totals).assign_attrs(units="1")
 
     monkeypatch.setattr(
-        "climflow.indices.drought._calculate_monthly_rainfall", get_monthly_rainfall
+        "climflow.indices.drought._calculate_monthly_sums", get_monthly_rainfall
     )
 
     def reject_compute(_graph: object) -> None:

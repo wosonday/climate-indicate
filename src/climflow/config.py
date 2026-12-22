@@ -19,7 +19,7 @@ SpiScale = Annotated[
     Literal[1, 3, 6, 12], BeforeValidator(TypeAdapter(StrictInt).validate_python)
 ]
 VariableName = Literal[
-    "pr", "tasmax", "tasmin", "tas", "hurs", "vpd_hourly", "heat_index_hourly"
+    "pr", "tasmax", "tasmin", "tas", "hurs", "vpd_hourly", "heat_index_hourly", "q"
 ]
 
 INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
@@ -34,10 +34,20 @@ INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
     "hurs_mean": ("hurs",),
     "vpd": ("tas", "hurs"),
     "heat_index": ("tas", "hurs"),
+    "q_mean": ("q",),
+    "q_max": ("q",),
+    "q7min": ("q",),
+    "q95": ("q",),
+    "bfi": ("q",),
+    "flow_duration": ("q",),
+    "sri": ("q",),
 }
 
 # Daily values made from hourly data. They add columns next to the main result.
 HOURLY_VARIABLES = {"vpd": "vpd_hourly", "heat_index": "heat_index_hourly"}
+
+
+_NEEDS_REFERENCE = {"spi", "sri", "tx90p", "tn10p"}
 
 
 class VariableConfig(BaseModel):
@@ -55,14 +65,19 @@ class InputConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    format: Literal["csv", "netcdf"]
+    format: Literal["csv", "netcdf", "swat"]
     path: Path | None = None
     metadata: Path | None = None
+    reaches: dict[str, StrictInt] | None = Field(default=None, min_length=1)
     variables: dict[VariableName, VariableConfig] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _validate_format_fields(self) -> Self:
-        if self.format == "csv":
+        if self.format != "swat" and self.reaches is not None:
+            raise ValueError("'reaches' is only supported for SWAT input.")
+        if self.format == "swat":
+            self._validate_swat_fields()
+        elif self.format == "csv":
             if self.path is None or self.metadata is None:
                 raise ValueError("CSV input requires 'path' and 'metadata'.")
             for key, variable in self.variables.items():
@@ -76,6 +91,14 @@ class InputConfig(BaseModel):
             raise ValueError("NetCDF requires 'path' on the input or every variable.")
         return self
 
+    def _validate_swat_fields(self) -> None:
+        if self.path is None or self.reaches is None or self.metadata is not None:
+            raise ValueError("SWAT input takes 'path' and 'reaches', not 'metadata'.")
+        if set(self.variables) != {"q"}:
+            raise ValueError("SWAT input provides only the variable 'q'.")
+        if self.variables["q"].path is not None:
+            raise ValueError("SWAT variable 'q' cannot specify 'path'.")
+
 
 class Rx5dayConfig(BaseModel):
     """Configuration for the Rx5day precipitation index."""
@@ -86,26 +109,29 @@ class Rx5dayConfig(BaseModel):
 
 
 class SpiConfig(BaseModel):
-    """Configuration for the Standardized Precipitation Index."""
+    """Configuration for the standardized precipitation or runoff index."""
 
     model_config = ConfigDict(extra="forbid")
 
-    id: Literal["spi"]
+    id: Literal["spi", "sri"]
     scales: list[SpiScale] = Field(min_length=1)
 
     @model_validator(mode="after")
     def _validate_unique_scales(self) -> Self:
         if len(set(self.scales)) != len(self.scales):
-            raise ValueError("SPI 'scales' must not contain duplicates.")
+            raise ValueError("'scales' must not contain duplicates.")
         return self
 
 
 class SimpleIndexConfig(BaseModel):
-    """Temperature and humidity indices without options."""
+    """Indices without options."""
 
     model_config = ConfigDict(extra="forbid")
 
-    id: Literal["txx", "tnn", "dtr", "tx90p", "tn10p", "hurs_mean", "vpd"]
+    id: (
+        Literal["txx", "tnn", "dtr", "tx90p", "tn10p", "hurs_mean", "vpd"]
+        | Literal["q_mean", "q_max", "q7min", "q95", "bfi"]
+    )
 
 
 class HotDaysConfig(BaseModel):
@@ -126,8 +152,33 @@ class HeatIndexConfig(BaseModel):
     threshold: FiniteFloat = 41.0
 
 
+ExceedancePercent = Annotated[FiniteFloat, Field(gt=0, lt=100)]
+
+
+class FlowDurationConfig(BaseModel):
+    """Percentages of time for the flow duration curve."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["flow_duration"]
+    exceedance: list[ExceedancePercent] = Field(
+        default=[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99], min_length=1
+    )
+
+    @model_validator(mode="after")
+    def _validate_increasing(self) -> Self:
+        if self.exceedance != sorted(set(self.exceedance)):
+            raise ValueError("'exceedance' must increase without duplicates.")
+        return self
+
+
 IndexConfig = Annotated[
-    Rx5dayConfig | SpiConfig | SimpleIndexConfig | HotDaysConfig | HeatIndexConfig,
+    Rx5dayConfig
+    | SpiConfig
+    | SimpleIndexConfig
+    | HotDaysConfig
+    | HeatIndexConfig
+    | FlowDurationConfig,
     Field(discriminator="id"),
 ]
 
@@ -168,7 +219,7 @@ class RunConfig(BaseModel):
                     raise ValueError(
                         f"Index {index_id!r} requires variable {variable!r}."
                     )
-            if index_id in {"spi", "tx90p", "tn10p"} and self.reference_period is None:
+            if index_id in _NEEDS_REFERENCE and self.reference_period is None:
                 raise ValueError(f"Index {index_id!r} requires 'reference_period'.")
         return self
 
