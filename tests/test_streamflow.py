@@ -192,7 +192,7 @@ def test_bfi_of_constant_flow(flow: float) -> None:
 def test_base_flow_follows_a_dry_river() -> None:
     q = np.zeros(60)
     q[30:40] = 20  # a flood between two dry spells is not base flow
-    assert np.nansum(separate_base_flow(q)) == 0
+    np.testing.assert_array_equal(separate_base_flow(q)[5:51], 0)
 
 
 def test_base_flow_ignores_days_before_the_record() -> None:

@@ -432,6 +432,11 @@ def test_one_csv_with_a_column_per_station(tmp_path: Path) -> None:
     np.testing.assert_array_equal(q, [[1, 10], [np.nan, 20], [3, np.nan]])
 
 
+def test_station_may_be_called_na(tmp_path: Path) -> None:
+    q = read_dataset(_write_wide_csv(tmp_path, "date,NA\n2001-01-01,1\n"))["q"]
+    assert q.station.values.tolist() == ["NA"]
+
+
 def test_metadata_chooses_station_columns(tmp_path: Path) -> None:
     metadata = tmp_path / "stations.csv"
     metadata.write_text("id,name,lat,lon\nB,Ba,13,109\n", encoding="utf-8")
@@ -451,6 +456,8 @@ def test_metadata_chooses_station_columns(tmp_path: Path) -> None:
         ("day,A\n2001-01-01,1\n", "missing column 'date'"),
         ("date\n2001-01-01\n", "no stations"),
         ("date,A\n2001-01-01,x\n", "flow.csv: A"),
+        ("date,A,B\n2001-01-01,1,2\n2001-01-02,44,01,3\n", "flow.csv: .*line 3"),
+        ("date,A\n2001-01-01,44,01\n2001-01-02,4,5\n", "more fields"),
     ],
 )
 def test_wrong_wide_csv_raises(tmp_path: Path, text: str, message: str) -> None:

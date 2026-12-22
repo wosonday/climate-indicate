@@ -26,11 +26,9 @@ def _read_table(
     optional: tuple[str, ...] = (),
     missing_marks: tuple[str, ...] = ("",),
 ) -> pd.DataFrame:
-    columns = set(required + optional)
     try:  # boundary: parse
         table = pd.read_csv(
             path,
-            usecols=lambda column: column in columns,
             encoding="utf-8-sig",
             dtype=str,
             keep_default_na=False,
@@ -38,12 +36,17 @@ def _read_table(
         )
     except pd.errors.EmptyDataError as error:
         raise ValueError(f"{path.name}: {empty_message}") from error
+    except pd.errors.ParserError as error:
+        raise ValueError(f"{path.name}: {error}") from error
+    # pandas takes the first column as an index when every row has an extra field.
+    if not isinstance(table.index, pd.RangeIndex):
+        raise ValueError(f"{path.name}: rows have more fields than the header")
     if table.empty:
         raise ValueError(f"{path.name}: {empty_message}")
     for column in required:
         if column not in table:
             raise ValueError(f"{path.name}: missing column {column!r}")
-    return table
+    return table[[c for c in table.columns if c in required + optional]]
 
 
 def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> pd.Series:
@@ -89,9 +92,16 @@ def _read_days(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
 
 def _read_station_columns(path: Path) -> list[str]:
     """Return the station IDs in the header of a CSV file with one column each."""
-    header = pd.read_csv(path, header=None, nrows=1, dtype=str, encoding="utf-8-sig")
+    header = pd.read_csv(
+        path,
+        header=None,
+        nrows=1,
+        dtype=str,
+        encoding="utf-8-sig",
+        keep_default_na=False,
+    )
     columns = header.iloc[0]
-    if columns.isna().any() or columns.duplicated().any():
+    if (columns == "").any() or columns.duplicated().any():
         raise ValueError(f"{path.name}: missing or duplicate station ID")
     stations = [column for column in columns if column != "date"]
     if not stations:
