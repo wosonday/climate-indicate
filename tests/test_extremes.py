@@ -12,6 +12,7 @@ from dask.callbacks import Callback
 from xclim.indicators import atmos
 
 from climflow.indices import drought, precipitation, streamflow, temperature
+from climflow.quality import standardize_temperature
 
 REFERENCE = (1981, 2010)
 Index = Callable[[xr.DataArray], xr.Dataset]
@@ -235,6 +236,20 @@ def test_heavy_rain_by_hand() -> None:
     assert row.r95p == pytest.approx(heavy.sum())
     assert row.r95p_days == heavy.size
     assert row.r95p_percent == pytest.approx(100 * heavy.sum() / year[year >= 1].sum())
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+@pytest.mark.parametrize("limit", [15.1, 20.1, 35.0, 35.3])
+def test_kelvin_equal_to_a_limit_counts_like_celsius(dtype: str, limit: float) -> None:
+    kelvin = _create(np.full(365, limit + 273.15, dtype), "K")
+    converted = standardize_temperature(kelvin, "tas")
+    for da in (converted, _create(np.full(365, limit), "degC")):
+        assert temperature.calculate_hot_days(da, limit).hot_days.item() == 365
+        assert temperature.calculate_hot_spell(da, limit).hot_spell.item() == 365
+        cold = temperature.calculate_cold_days(da, limit)
+        assert cold.cold_days.item() == cold.cold_spell.item() == 365
+        nights = temperature.calculate_tropical_nights(da, limit)
+        assert nights.tropical_nights.item() == 0
 
 
 def test_warm_spell_days_match_a_count() -> None:

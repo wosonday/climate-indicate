@@ -69,6 +69,8 @@ def calculate_aep(
     years in period, named by the year they start in, or to all years. Fewer than 20
     valid years give NaN.
     """
+    if yearly.time.dt.year.to_index().has_duplicates:
+        raise ValueError("AEP needs one value a year")
     if period is not None:
         start, end = period
         years = yearly.time.dt.year

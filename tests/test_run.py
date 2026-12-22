@@ -224,7 +224,7 @@ def test_manifest_records_versions_and_reference(tmp_path: Path) -> None:
 
     versions = manifest["versions"]
     assert versions["python"] == platform.python_version()
-    for package in ("climflow", "xclim", "climate-indices", "xarray", "numpy"):
+    for package in ("climflow", "xclim", "climate-indices", "xarray", "numpy", "scipy"):
         assert versions[package] == importlib.metadata.version(package)
 
 

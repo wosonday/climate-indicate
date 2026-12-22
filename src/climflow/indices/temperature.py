@@ -26,6 +26,8 @@ from climflow.quality import (
 
 MIN_SPELL_DAYS = 6  # ETCCDI warm and cold spells
 _PERCENTILE_MARGIN = 1e-6
+# degC; kelvin in float32 has steps of 3e-5, so a value equal to a limit can miss it.
+_THRESHOLD_MARGIN = 1e-4
 _MIN_THRESHOLD_COVERAGE = 0.8
 
 
@@ -82,7 +84,7 @@ def calculate_hot_days(
     freq = get_year_start_freq(year_start_month)
     missing = count_missing_days(tasmax, freq)
     hot_days = (
-        (tasmax >= threshold)
+        (tasmax >= threshold - _THRESHOLD_MARGIN)
         .resample(time=freq)
         .sum()
         .where(missing <= MAX_MISSING_DAYS_PER_YEAR)
@@ -225,7 +227,8 @@ def calculate_hot_spell(
     """
     tasmax = _prepare_temperature(tasmax)
     freq = get_year_start_freq(year_start_month)
-    longest = count_run_length(tasmax >= threshold).resample(time=freq).max()
+    is_hot = tasmax >= threshold - _THRESHOLD_MARGIN
+    longest = count_run_length(is_hot).resample(time=freq).max()
     return build_yearly_result(
         {"hot_spell": (longest, "d")}, count_missing_days(tasmax, freq)
     )
@@ -237,7 +240,7 @@ def calculate_cold_days(
     """Count days with daily mean temperature at or below threshold, and their longest run."""
     tas = _prepare_temperature(tas)
     freq = get_year_start_freq(year_start_month)
-    is_cold = tas <= threshold
+    is_cold = tas <= threshold + _THRESHOLD_MARGIN
     return build_yearly_result(
         {
             "cold_days": (is_cold.resample(time=freq).sum(), "d"),
@@ -253,7 +256,7 @@ def calculate_tropical_nights(
     """Count nights with tasmin above threshold (ETCCDI TR uses 20 degC)."""
     tasmin = _prepare_temperature(tasmin)
     freq = get_year_start_freq(year_start_month)
-    nights = (tasmin > threshold).resample(time=freq).sum()
+    nights = (tasmin > threshold + _THRESHOLD_MARGIN).resample(time=freq).sum()
     return build_yearly_result(
         {"tropical_nights": (nights, "d")}, count_missing_days(tasmin, freq)
     )

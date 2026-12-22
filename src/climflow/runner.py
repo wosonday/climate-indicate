@@ -82,6 +82,7 @@ _TRACKED_PACKAGES = (
     "climate-indices",
     "xarray",
     "numpy",
+    "scipy",
 )
 
 
