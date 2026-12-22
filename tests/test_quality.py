@@ -53,6 +53,30 @@ def test_missing_code_names_the_station() -> None:
         standardize_precipitation(da)
 
 
+def test_missing_code_names_only_the_affected_station() -> None:
+    da = xr.DataArray(
+        [[1.0, -99.0], [2.0, 3.0]],
+        dims=("time", "station"),
+        coords={"station": ["ST01", "ST02"]},
+        attrs={"units": "mm d-1"},
+    )
+    with pytest.raises(ValueError, match="ST02") as error:
+        standardize_precipitation(da)
+    assert "ST01" not in str(error.value)
+
+
+def test_negative_flux_is_detected_after_conversion() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        standardize_precipitation(daily([-1 / 86400], units="kg m-2 s-1"))
+
+
+def test_standardized_precipitation_stays_lazy() -> None:
+    da = daily([1 / 86400, 0.0], units="kg m-2 s-1").chunk(time=1)
+    out = standardize_precipitation(da)
+    assert out.chunks is not None
+    assert out.values == pytest.approx([1.0, 0.0])
+
+
 def test_equivalent_unit_spelling_is_accepted() -> None:
     assert standardize_precipitation(
         daily([1.0], units="mm/day"), "mm d-1"
@@ -77,6 +101,25 @@ def test_absent_day_becomes_nan() -> None:
 def test_duplicate_day_raises() -> None:
     with pytest.raises(ValueError, match="2001-01-01"):
         standardize_daily_time(daily([1.0, 2.0]).isel(time=[0, 0, 1]))
+
+
+def test_unsorted_noleap_noons_become_midnights() -> None:
+    times = xr.date_range(
+        "2000-02-28T12:00:00", periods=3, calendar="noleap", use_cftime=True
+    )
+    da = xr.DataArray([3.0, 1.0], dims="time", coords={"time": times[[2, 0]]})
+    out = standardize_daily_time(da)
+    assert out.time.dt.calendar == "noleap"
+    assert out.time.dt.day.values.tolist() == [28, 1, 2]
+    assert out.time.dt.hour.values.tolist() == [0, 0, 0]
+    np.testing.assert_equal(out.values, [1, np.nan, 3])
+
+
+def test_valid_fraction_across_a_leap_year() -> None:
+    da = daily(np.ones(365 + 366 + 365), start="1999-01-01")
+    da[da.time.dt.dayofyear == 60] = np.nan
+    out = calculate_valid_fraction(da, "YS-JAN")
+    assert out.values == pytest.approx([364 / 365, 365 / 366, 364 / 365])
 
 
 def test_valid_fraction_counts_days_outside_the_record() -> None:
