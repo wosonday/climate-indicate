@@ -92,7 +92,7 @@ Quy tắc cho nhiệt độ và độ ẩm:
 - Năm thiếu quá 15 ngày, hoặc tháng thiếu quá 3 ngày, cho `NaN`. Biến `<chỉ_số>_missing_days` ghi số ngày thiếu.
 - Nhiệt độ ngoài khoảng -90 đến 60 degC, độ ẩm dưới 0 hoặc trên 105% làm chương trình dừng.
 - Ngày có `tasmax` thấp hơn `tasmin` bị coi là thiếu khi tính `dtr`.
-- `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Heat Index không xác định dưới 20 degC.
+- `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Heat Index không xác định từ 20 degC trở xuống.
 
 ## Cách chạy
 

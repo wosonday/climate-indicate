@@ -363,3 +363,29 @@ def test_netcdf_closes_all_sources(
         with read_dataset(cfg):
             assert not closed
     assert sorted(closed) == [Path("a.nc"), Path("b.nc")]
+
+
+def test_curvilinear_grids_with_different_names_are_compared(tmp_path: Path) -> None:
+    lat = np.array([[10.0, 20.0]])
+    for name, coordinate, cells in (
+        ("tasmin", "lat", lat),
+        ("tasmax", "latitude", lat[:, ::-1]),
+    ):
+        xr.Dataset(
+            {name: (("time", "y", "x"), np.full((3, 1, 2), 20.0), {"units": "degC"})},
+            coords={
+                "time": xr.date_range("2001-01-01", periods=3),
+                coordinate: (("y", "x"), cells),
+            },
+        ).to_netcdf(tmp_path / f"{name}.nc", engine="h5netcdf")
+    cfg = InputConfig.model_validate(
+        {
+            "format": "netcdf",
+            "variables": {
+                name: {"name": name, "path": tmp_path / f"{name}.nc"}
+                for name in ("tasmin", "tasmax")
+            },
+        }
+    )
+    with pytest.raises(ValueError, match="tasmax"):
+        read_dataset(cfg)

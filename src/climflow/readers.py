@@ -123,6 +123,15 @@ def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
         if variable.name not in source.data_vars:
             raise ValueError(f"{path.name}: missing variable {variable.name!r}")
         da = source[variable.name]
+        # One name per 2-D coordinate, so the merge below can compare grids.
+        aliases = {"latitude": "lat", "longitude": "lon"}
+        da = da.rename(
+            {
+                old: new
+                for old, new in aliases.items()
+                if old in da.coords and old not in da.dims and new not in da.coords
+            }
+        )
         if "time" not in da.dims:
             raise ValueError(f"{path.name}: {variable.name!r} has no time dimension")
         if not da.sizes["time"]:

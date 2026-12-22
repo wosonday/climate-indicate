@@ -115,10 +115,11 @@ def _calculate_block_threshold(
     threshold = percentile_doy(reference, window=5, per=percentile).squeeze(
         "percentiles", drop=True
     )
-    window_valid = (
-        reference.notnull().rolling(time=5, center=True, min_periods=1).mean()
-    )
-    threshold_valid = window_valid.groupby("time.dayofyear").mean("time")
+    # Pool the counts: windows at the edges of the reference hold fewer days.
+    valid = reference.notnull()
+    valid_count = valid.rolling(time=5, center=True, min_periods=1).sum().groupby("time.dayofyear").sum()
+    size = xr.ones_like(valid, dtype=float).rolling(time=5, center=True, min_periods=1).sum()
+    threshold_valid = valid_count / size.groupby("time.dayofyear").sum()
     threshold = threshold.where(threshold_valid >= _MIN_THRESHOLD_COVERAGE)
     # A reference without leap years has no threshold for day 366.
     threshold = threshold.reindex(dayofyear=np.arange(1, 367))

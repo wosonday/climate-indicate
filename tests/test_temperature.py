@@ -457,3 +457,17 @@ def test_percentage_uses_valid_days() -> None:
 def test_hot_day_threshold_is_used(threshold: float, days: int) -> None:
     tasmax = _daily_series(np.full(365, 30.0))
     assert calculate_hot_days(tasmax, threshold).hot_days.item() == days
+
+
+def test_threshold_coverage_pools_edge_windows() -> None:
+    time = xr.date_range(
+        "1981-01-01", "2010-12-31", freq="D", calendar="noleap", use_cftime=True
+    )
+    values = np.random.default_rng(8).normal(30, 1, time.size)
+    tasmax = xr.DataArray(
+        values, dims="time", coords={"time": time}, attrs={"units": "degC"}
+    )
+    # The 1 January window keeps 118 of 148 values, just under 80%.
+    for year in range(1982, 1988):
+        tasmax.loc[f"{year - 1}-12-30":f"{year}-01-03"] = np.nan
+    assert calculate_tx90p(tasmax, REFERENCE).tx90p.isnull().all()

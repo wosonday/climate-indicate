@@ -132,9 +132,10 @@ def standardize_humidity(
     low, high = _HUMIDITY_RANGE
     errors = {f"hurs outside {low} to {high}%": (hurs < low) | (hurs > high)}
     if is_percent:
-        present = hurs.notnull().any(dim=[d for d in hurs.dims if d != "station"])
+        reduce_dims = [dim for dim in hurs.dims if dim != "station"]
+        present = hurs.notnull().any(dim=reduce_dims)
         errors["hurs values never exceed 1.5% and may be fractions"] = (
-            present & ~(hurs > 1.5).any()
+            present & ~(hurs > 1.5).any(dim=reduce_dims)
         )
     _check_values(hurs, errors)
     return validate_humidity_values(hurs)

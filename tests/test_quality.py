@@ -288,3 +288,11 @@ def test_align_exact_checks_curvilinear_grid() -> None:
         align_exact(first, first.assign_coords(lat=lat + 10))
     with pytest.raises(ValueError, match="dimensions"):
         align_exact(first, daily([1.0, 2.0]))
+
+
+def test_fraction_at_one_station_is_found() -> None:
+    hurs = xr.concat(
+        [daily([0.8, 0.7], units="%"), daily([80.0, 70.0], units="%")], dim="station"
+    ).assign_coords(station=["A", "B"])
+    with pytest.raises(ValueError, match="fractions at stations A$"):
+        standardize_humidity(hurs)
