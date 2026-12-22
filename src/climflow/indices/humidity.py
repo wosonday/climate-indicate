@@ -5,6 +5,7 @@ from xclim import compute
 
 from climflow.quality import (
     YEAR_START_FREQS,
+    align_exact,
     check_daily_axis,
     check_units,
     count_missing_days,
@@ -23,11 +24,7 @@ def _prepare_temperature_humidity(
     check_daily_axis(hurs)
     check_units(tas, "degC")
     check_units(hurs, "%")
-    if set(tas.dims) != set(hurs.dims):
-        raise ValueError(
-            f"Expected matching dimensions for tas and hurs, got {tas.dims} and {hurs.dims}"
-        )
-    tas, hurs = xr.align(tas, hurs, join="exact")
+    tas, hurs = align_exact(tas, hurs)
     return validate_temperature_values(tas), validate_humidity_values(hurs)
 
 

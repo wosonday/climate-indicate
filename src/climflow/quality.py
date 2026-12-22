@@ -209,6 +209,26 @@ def check_precipitation_units(pr: xr.DataArray) -> None:
         raise ValueError(f"Expected precipitation units 'mm d-1', got {units!r}")
 
 
+def align_exact(
+    first: xr.DataArray, second: xr.DataArray
+) -> tuple[xr.DataArray, xr.DataArray]:
+    """Require the same days and cells, including 2-D latitude and longitude."""
+    if set(first.dims) != set(second.dims):
+        raise ValueError(
+            f"Expected matching dimensions, got {first.dims} and {second.dims}"
+        )
+    first, second = xr.align(first, second, join="exact")
+    for name in ("lat", "lon", "latitude", "longitude"):
+        if name not in first.coords or name not in second.coords:
+            continue
+        left, right = first[name], second[name]
+        if set(left.dims) != set(right.dims) or not np.allclose(
+            left, right.transpose(*left.dims), equal_nan=True
+        ):
+            raise ValueError(f"Inputs have different {name!r} coordinates")
+    return first, second
+
+
 def check_reference_coverage(
     pr: xr.DataArray, reference_period: tuple[int, int]
 ) -> None:

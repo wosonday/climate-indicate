@@ -7,6 +7,7 @@ from xclim.core.calendar import percentile_doy
 
 from climflow.quality import (
     YEAR_START_FREQS,
+    align_exact,
     check_daily_axis,
     check_reference_coverage,
     check_units,
@@ -30,6 +31,8 @@ def _year_start_freq(year_start_month: int) -> str:
 def _prepare_temperature(da: xr.DataArray) -> xr.DataArray:
     check_daily_axis(da)
     check_units(da, "degC")
+    if da.dtype.kind != "f":
+        da = da.astype(float)
     return validate_temperature_values(da)
 
 
@@ -68,9 +71,7 @@ def calculate_dtr(
     tasmin = _prepare_temperature(tasmin)
     tasmax = _prepare_temperature(tasmax)
     freq = _year_start_freq(year_start_month)
-    if set(tasmin.dims) != set(tasmax.dims):
-        raise ValueError("tasmin and tasmax must have the same dimensions")
-    tasmin, tasmax = xr.align(tasmin, tasmax, join="exact")
+    tasmin, tasmax = align_exact(tasmin, tasmax)
     daily_range = tasmax - tasmin
     valid_range = daily_range.where(daily_range >= 0)
     missing = count_missing_days(valid_range, freq)
@@ -119,6 +120,8 @@ def _calculate_block_threshold(
     )
     threshold_valid = window_valid.groupby("time.dayofyear").mean("time")
     threshold = threshold.where(threshold_valid >= _MIN_THRESHOLD_COVERAGE)
+    # A reference without leap years has no threshold for day 366.
+    threshold = threshold.reindex(dayofyear=np.arange(1, 367))
     return threshold.sel(dayofyear=da.time.dt.dayofyear).transpose(*dims).to_numpy()
 
 

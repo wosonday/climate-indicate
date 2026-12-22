@@ -387,9 +387,10 @@ def test_temperature_only_run(tmp_path: Path, reference: list[int] | None) -> No
     payload["input"]["variables"] = {"tasmax": {"name": "precip", "units": "degC"}}
     cfg = _write_yaml(tmp_path / "config.yaml", payload)
     if reference is None:
-        with pytest.raises(NotImplementedError, match="txx"):
-            run(cfg)
+        table = pd.read_csv(run(cfg).parent / "txx.csv")
+        assert table["txx"].isna().all()
+        assert table["txx_missing_days"].tolist() == [363, 363]
     else:
         with pytest.raises(ValueError, match="1981"):
             run(cfg)
-    assert not (tmp_path / "results").exists()
+        assert not (tmp_path / "results").exists()

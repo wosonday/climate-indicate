@@ -425,3 +425,35 @@ def test_dask_equals_memory_and_stays_lazy() -> None:
         for var in lazy.data_vars.values():
             assert var.chunks is not None
         xr.testing.assert_allclose(lazy.compute(), eager)
+
+
+def test_integer_input_does_not_overflow() -> None:
+    tasmin = _daily_series(np.full(365, 20)).astype("uint8")
+    tasmax = _daily_series(np.full(365, 30)).astype("uint8")
+    tasmax[4] = 15
+    result = calculate_dtr(tasmin, tasmax)
+    assert result.dtr.item() == 10
+    assert result.dtr_missing_days.item() == 1
+
+
+def test_reference_without_leap_year() -> None:
+    values = np.random.default_rng(5).normal(30, 1, 365 * 3 + 366)
+    result = calculate_tx90p(_daily_series(values), (2001, 2003))
+    assert result.tx90p.notnull().values.tolist() == [True, True, True, False]
+
+
+def test_percentage_uses_valid_days() -> None:
+    values = np.full(365 * 30 + 7 + 365, 20.0)
+    values[-365:] = 25
+    values[-15:] = np.nan
+    tasmax = _daily_series(values)
+    result = calculate_tx90p(tasmax, (2001, 2030)).tx90p
+    assert result[-1].item() == 100
+    tasmax[-16] = np.nan
+    assert np.isnan(calculate_tx90p(tasmax, (2001, 2030)).tx90p[-1].item())
+
+
+@pytest.mark.parametrize(("threshold", "days"), [(29.9, 365), (30.1, 0)])
+def test_hot_day_threshold_is_used(threshold: float, days: int) -> None:
+    tasmax = _daily_series(np.full(365, 30.0))
+    assert calculate_hot_days(tasmax, threshold).hot_days.item() == days

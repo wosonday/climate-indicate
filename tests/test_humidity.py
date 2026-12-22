@@ -290,3 +290,23 @@ def test_dask_equals_memory_and_stays_lazy() -> None:
     xr.testing.assert_allclose(lazy_hurs.compute(), calculate_hurs_mean(hurs))
     xr.testing.assert_allclose(lazy_vpd.compute(), calculate_vpd(tas, hurs))
     xr.testing.assert_allclose(lazy_hi.compute(), calculate_heat_index(tas, hurs))
+
+
+def test_vpd_is_mean_of_daily_values() -> None:
+    time = xr.date_range("2001-01-01", periods=30, freq="D")
+
+    def create(values: np.ndarray, units: str) -> xr.DataArray:
+        return xr.DataArray(
+            values, dims="time", coords={"time": time}, attrs={"units": units}
+        )
+
+    hurs = create(np.full(30, 60.0), "%")
+    cool, warm, mixed = (
+        calculate_vpd(create(np.resize(days, 30), "degC"), hurs).vpd.item()
+        for days in ([20.0], [35.0], [20.0, 35.0])
+    )
+    assert mixed == pytest.approx((cool + warm) / 2)
+    above = calculate_heat_index(
+        create(np.full(30, 35.0), "degC"), hurs, threshold=99.0
+    )
+    assert above.heat_index_missing_days.item() == 335

@@ -5,6 +5,7 @@ import xarray as xr
 from dask.callbacks import Callback
 
 from climflow.quality import (
+    align_exact,
     calculate_valid_fraction,
     check_reference_coverage,
     check_units,
@@ -277,3 +278,13 @@ def test_reading_checks_values_once_and_keeps_lazy_data(humidity: bool) -> None:
         )
     assert len(computations) == 1
     assert out.chunks is not None
+
+
+def test_align_exact_checks_curvilinear_grid() -> None:
+    lat = xr.DataArray([[10.0, 11.0]], dims=("y", "x"))
+    first = daily([1.0, 2.0]).expand_dims(y=1, x=2).assign_coords(lat=lat)
+    align_exact(first, first.transpose("x", "time", "y"))
+    with pytest.raises(ValueError, match="lat"):
+        align_exact(first, first.assign_coords(lat=lat + 10))
+    with pytest.raises(ValueError, match="dimensions"):
+        align_exact(first, daily([1.0, 2.0]))
