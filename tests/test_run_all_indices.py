@@ -154,3 +154,32 @@ def test_manifest_lists_every_file(results: tuple[Path, Path]) -> None:
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["output_files"] == [f"{i}{suffix}" for i in INDEX_VARIABLES]
         assert set(manifest["input_paths"]) == set(UNITS)
+
+
+def test_one_csv_for_all_stations_gives_the_same_tables(
+    results: tuple[Path, Path], tmp_path: Path
+) -> None:
+    flow = _create_weather()["q"].to_pandas()
+    flow.index = flow.index.strftime("%Y%m%d")
+    flow.to_csv(tmp_path / "flow.csv", index_label="date", na_rep="NA")
+    ids = [i for i, names in INDEX_VARIABLES.items() if names == ("q",)]
+    payload = {
+        "input": {
+            "format": "csv",
+            "path": "flow.csv",
+            "variables": {"q": {"name": "q", "units": "m3 s-1"}},
+        },
+        "year_start_month": 5,
+        "reference_period": [1981, 2010],
+        "indices": [{"id": i, **OPTIONS.get(i, {})} for i in ids],
+        "output": {"path": "out"},
+    }
+    (tmp_path / "wide.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
+    run(tmp_path / "wide.yaml")
+    assert len(ids) == 7
+    for index_id in ids:
+        first, second = (
+            pd.read_csv(folder / f"{index_id}.csv", dtype={"station": str})
+            for folder in (results[0], tmp_path / "out")
+        )
+        pd.testing.assert_frame_equal(first, second)
