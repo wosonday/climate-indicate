@@ -1,0 +1,123 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+import xarray as xr
+
+from climflow.config import InputConfig
+from climflow.readers import read_dataset
+
+
+@pytest.fixture
+def csv_config(tmp_path: Path) -> InputConfig:
+    metadata = tmp_path / "stations.csv"
+    metadata.write_text(
+        "id,name,lat,lon,elev\n007,Huế,16.5,107.6,10\nST02,Hà Nội,21,105.8,5\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "007.csv").write_text(
+        "date,rain\n2001-01-03,3\n2001-01-01,1\n", encoding="utf-8-sig"
+    )
+    (tmp_path / "ST02.csv").write_text(
+        "date,rain\n2001-01-02,2\n2001-01-03,4\n", encoding="utf-8-sig"
+    )
+    return InputConfig(
+        format="csv", path=tmp_path, metadata=metadata, variable="rain", units="mm/day"
+    )
+
+
+def test_csv_keeps_ids_and_coordinates(csv_config: InputConfig) -> None:
+    pr = read_dataset(csv_config)["pr"]
+    assert pr.dims == ("time", "station")
+    assert pr.attrs["units"] == "mm d-1"
+    assert pr.station.values.tolist() == ["007", "ST02"]
+    assert pr["name"].values.tolist() == ["Huế", "Hà Nội"]
+    assert pr.lat.values.tolist() == [16.5, 21.0]
+    assert pr.lon.values.tolist() == [107.6, 105.8]
+    assert pr.elev.values.tolist() == [10, 5]
+
+
+def test_csv_aligns_different_periods(csv_config: InputConfig) -> None:
+    pr = read_dataset(csv_config)["pr"]
+    np.testing.assert_equal(pr.values, [[1, np.nan], [np.nan, 2], [3, 4]])
+
+
+def test_csv_missing_station_file_raises(csv_config: InputConfig) -> None:
+    (csv_config.path / "ST02.csv").unlink()
+    with pytest.raises(FileNotFoundError, match="ST02"):
+        read_dataset(csv_config)
+
+
+def test_csv_duplicate_date_raises(csv_config: InputConfig) -> None:
+    (csv_config.path / "007.csv").write_text(
+        "date,rain\n2001-01-01,1\n2001-01-01,2\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"007\.csv.*2001-01-01"):
+        read_dataset(csv_config)
+
+
+def test_csv_text_value_raises(csv_config: InputConfig) -> None:
+    path = csv_config.path / "007.csv"
+    path.write_text("date,rain\n2001-01-01,abc\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"007\.csv"):
+        read_dataset(csv_config)
+    path.write_text("date,rain\n2001-01-01,\n", encoding="utf-8")
+    assert np.isnan(read_dataset(csv_config)["pr"].sel(station="007").values[0])
+
+
+def test_csv_empty_station_raises(csv_config: InputConfig) -> None:
+    (csv_config.path / "007.csv").write_text("date,rain\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"007\.csv.*no days"):
+        read_dataset(csv_config)
+
+
+def _write_netcdf(path: Path, times: xr.CFTimeIndex | np.ndarray) -> InputConfig:
+    rain = xr.DataArray(
+        np.arange(2 * len(times), dtype=float).reshape(2, len(times), 1),
+        dims=("lat", "time", "lon"),
+        coords={"lat": [10, 20], "time": times, "lon": [105]},
+        name="rain",
+        attrs={"units": "mm d-1"},
+    )
+    rain.to_netcdf(path, engine="h5netcdf")
+    return InputConfig(format="netcdf", path=path, variable="rain")
+
+
+def test_netcdf_noon_timestamps_match_midnight(tmp_path: Path) -> None:
+    dates = np.array(["2001-01-03", "2001-01-01"], dtype="datetime64[h]")
+    midnight = _write_netcdf(tmp_path / "midnight.nc", dates)
+    noon = _write_netcdf(tmp_path / "noon.nc", dates + np.timedelta64(12, "h"))
+    with read_dataset(midnight) as expected, read_dataset(noon) as out:
+        xr.testing.assert_identical(out, expected)
+        assert out["pr"].dims == ("time", "lat", "lon")
+        np.testing.assert_equal(out["pr"].values[:, 0, 0], [1, np.nan, 0])
+        assert out.time.dt.hour.values.tolist() == [0, 0, 0]
+
+
+@pytest.mark.parametrize("periods", [1, 2])
+def test_netcdf_noleap_calendar_kept(tmp_path: Path, periods: int) -> None:
+    times = xr.date_range(
+        "2000-02-28", periods=periods, calendar="noleap", use_cftime=True
+    )
+    with read_dataset(_write_netcdf(tmp_path / "noleap.nc", times)) as out:
+        assert out["pr"].time.dt.calendar == "noleap"
+        assert out.time.dt.day.values.tolist() == [28, 1][:periods]
+
+
+def test_netcdf_is_lazy(tmp_path: Path) -> None:
+    days = np.array(["2001-01-01", "2001-01-02"], dtype="datetime64[D]")
+    with read_dataset(_write_netcdf(tmp_path / "daily.nc", days)) as out:
+        assert out["pr"].chunks is not None
+
+
+def test_netcdf_hourly_input_raises(tmp_path: Path) -> None:
+    hours = np.array(["2001-01-02T00", "2001-01-01T23"], dtype="datetime64[h]")
+    cfg = _write_netcdf(tmp_path / "hourly.nc", hours)
+    with pytest.raises(ValueError, match="daily"):
+        read_dataset(cfg)
+
+
+def test_netcdf_empty_time_raises(tmp_path: Path) -> None:
+    cfg = _write_netcdf(tmp_path / "empty.nc", np.array([], dtype="datetime64[ns]"))
+    with pytest.raises(ValueError, match="no days"):
+        read_dataset(cfg)
