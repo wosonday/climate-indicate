@@ -116,6 +116,26 @@ def test_dask_gives_the_same_result_without_loading(
     xr.testing.assert_allclose(lazy.compute(), calculate(da))
 
 
+@pytest.mark.parametrize(("name", "calculate", "create"), CASES)
+def test_calendar_without_leap_days(
+    name: str, calculate: Index, create: Callable[[], xr.DataArray]
+) -> None:
+    da = create()
+    result = calculate(da.convert_calendar("noleap"))
+    assert result[name].sizes["time"] == 31
+    assert result[name].notnull().all()
+
+
+def test_drought_summary_stays_lazy() -> None:
+    rain = _create_rain()
+    computed: list[object] = []
+    with Callback(start=computed.append):
+        lazy = drought.calculate_spi_drought(rain.chunk(time=1000), 3, REFERENCE)
+    assert not computed
+    expected = drought.calculate_spi_drought(rain, 3, REFERENCE)
+    xr.testing.assert_allclose(lazy.compute(), expected)
+
+
 def _find_runs(flags: np.ndarray) -> list[tuple[int, int]]:
     """Return first position and length of each run of True."""
     runs, day = [], 0

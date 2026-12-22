@@ -28,7 +28,7 @@ def test_l_moments_by_hand() -> None:
     assert calculate_l_moments(np.array([5.0, 1, 4, 2, 3])) == pytest.approx((3, 1, 0))
 
 
-@pytest.mark.parametrize("shape", [-0.2, -0.05, 0.05, 0.2])
+@pytest.mark.parametrize("shape", [-0.2, -0.05, 0, 0.05, 0.2])
 def test_fit_returns_the_parameters_of_a_long_sample(shape: float) -> None:
     probability = (np.arange(1, 20_001) - 0.5) / 20_000
     sample = genextreme.ppf(probability, shape, 100, 20)
@@ -100,6 +100,8 @@ def test_period_limits_the_years() -> None:
     assert result.aep_q_max_years.item() == 25
     with pytest.raises(ValueError, match="1970-2000"):
         calculate_aep(_create_years(values), [5], (1970, 2000))
+    with pytest.raises(ValueError, match="2010-1990"):
+        calculate_aep(_create_years(values), [5], (2010, 1990))
 
 
 def test_dask_gives_the_same_levels() -> None:

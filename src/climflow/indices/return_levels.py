@@ -70,7 +70,7 @@ def calculate_aep(
     if period is not None:
         start, end = period
         years = yearly.time.dt.year
-        if start < years.min() or end > years.max():
+        if start > end or start < years.min() or end > years.max():
             raise ValueError(f"Data must cover the AEP period {start}-{end}")
         yearly = yearly.sel(time=(years >= start) & (years <= end))
     yearly = gather_time(yearly)
