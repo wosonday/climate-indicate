@@ -56,7 +56,7 @@ class Tile(NamedTuple):
 
 def calculate_vapour_pressure(kelvin: xr.DataArray) -> xr.DataArray:
     """Saturation vapour pressure over water in kPa, as in the ECMWF model."""
-    return 0.61121 * np.exp(17.502 * (kelvin - 273.16) / (kelvin - 32.19))
+    return 0.61121 * xr.ufuncs.exp(17.502 * (kelvin - 273.16) / (kelvin - 32.19))
 
 
 def calculate_hourly_heat_index(tas: xr.DataArray, hurs: xr.DataArray) -> xr.DataArray:

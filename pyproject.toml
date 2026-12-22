@@ -21,7 +21,7 @@ dependencies = [
 climflow = "climflow.cli:main"
 
 [dependency-groups]
-dev = ["basedpyright", "pandas-stubs", "pytest>=9.2.0", "ruff", "types-pyyaml"]
+dev = ["basedpyright", "cdsapi>=0.7.7", "pandas-stubs", "pytest>=9.2.0", "ruff", "types-pyyaml"]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
@@ -30,14 +30,20 @@ build-backend = "uv_build"
 [tool.basedpyright]
 typeCheckingMode = "standard"
 pythonVersion = "3.14"
-include = ["src", "tests"]
+include = ["src", "tests", "reports", "scripts/fetch_era5_humidity.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py314"
-extend-exclude = ["scripts"]
+# Harness scripts are copied from the shared harness and checked there.
+extend-exclude = [
+    "scripts/check_brief.py",
+    "scripts/check_guardrails.py",
+    "scripts/check_review.py",
+    "scripts/ratchet_report.py",
+]
 
 [tool.ruff.lint]
 select = [
