@@ -42,7 +42,7 @@ def fit_gev(values: np.ndarray) -> tuple[float, float, float]:
 def _calculate_levels(
     values: np.ndarray, percent: Sequence[float], *, is_lowest: bool
 ) -> np.ndarray:
-    values = values[np.isfinite(values)]
+    values = values[np.isfinite(values)].astype(float)
     if values.size < MIN_YEARS:
         return np.full(len(percent), np.nan)
     if np.ptp(values) == 0:

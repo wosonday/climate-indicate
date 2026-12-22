@@ -10,7 +10,6 @@ from scipy.special import gamma
 from scipy.stats import genextreme
 
 from climflow.indices.return_levels import (
-    MIN_YEARS,
     calculate_aep,
     calculate_l_moments,
     fit_gev,
@@ -73,13 +72,19 @@ def test_low_flow_level_is_not_negative() -> None:
 
 
 def test_too_few_years_give_nan() -> None:
-    values = np.random.default_rng(3).gumbel(500, 150, MIN_YEARS + 1)
+    values = np.random.default_rng(3).gumbel(500, 150, 21)
     values[4] = np.nan
     assert calculate_aep(_create_years(values), [5]).aep_q_max.notnull().all()
     values[5] = np.nan
     result = calculate_aep(_create_years(values), [5])
     assert result.aep_q_max.isnull().all()
-    assert result.aep_q_max_years.item() == MIN_YEARS - 1
+    assert result.aep_q_max_years.item() == 19
+
+
+def test_nearly_equal_float32_years() -> None:
+    values = np.array([40] * 18 + [39.999996] * 2, "float32")
+    result = calculate_aep(_create_years(values, "degC"), [1, 50])
+    np.testing.assert_allclose(result.aep_q_max, 40, atol=1e-4)
 
 
 def test_equal_years_give_their_value() -> None:

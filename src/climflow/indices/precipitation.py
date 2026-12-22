@@ -89,7 +89,7 @@ def calculate_rain_days(
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     counts = {
-        f"r{threshold:g}mm": ((pr >= threshold).resample(time=freq).sum(), "d")
+        f"r{threshold:.15g}mm": ((pr >= threshold).resample(time=freq).sum(), "d")
         for threshold in thresholds
     }
     missing = count_missing_days(pr, freq)

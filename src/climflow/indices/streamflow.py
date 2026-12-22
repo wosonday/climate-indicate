@@ -26,6 +26,7 @@ MIN_VALID_SHARE = 0.8
 BLOCK_DAYS = 5
 TURNING_FACTOR = 0.9 * (1 - 1e-6)  # the margin keeps ties in float32 data too
 MAX_UNDEFINED_PERCENT = 10
+LEAST_FLOW = 1e-9  # m3/s; a smaller threshold is rounding error on dry days
 EVENT_GAP_DAYS = 5  # days without exceedance between two separate events
 _MILLION_M3_PER_DAY = 86_400 / 1e6  # from m3/s
 
@@ -167,7 +168,10 @@ def _calculate_flow_events(
 ) -> xr.Dataset:
     q = _prepare_discharge(q)
     freq = get_year_start_freq(year_start_month)
-    threshold = calculate_reference_quantile(q, reference_period, 1 - exceedance / 100)
+    threshold = calculate_reference_quantile(
+        q, reference_period, (100 - exceedance) / 100
+    )
+    threshold = threshold.where(~(threshold < LEAST_FLOW), 0)
     sign = 1 if is_high else -1
     beyond = sign * (q - threshold)
     is_event = beyond > THRESHOLD_MARGIN * threshold

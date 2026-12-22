@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+from dask.callbacks import Callback
 from xclim.indicators import atmos
 
 from climflow.indices import drought, precipitation, streamflow, temperature
@@ -106,7 +107,10 @@ def test_dask_gives_the_same_result_without_loading(
     da = create().expand_dims(cell=2, axis=1).copy()
     da[:, 1] = da[:, 1] * 1.1
     da[500, 1] = np.nan
-    lazy = calculate(da.chunk(time=1000, cell=1))
+    computed: list[object] = []
+    with Callback(start=computed.append):
+        lazy = calculate(da.chunk(time=1000, cell=1))
+    assert not computed
     assert lazy[name].chunks is not None
     assert lazy[name].dims == ("time", "cell")
     xr.testing.assert_allclose(lazy.compute(), calculate(da))
@@ -165,7 +169,8 @@ def test_rain_amounts_match_pandas() -> None:
         precipitation.calculate_prcptot(rain).prcptot, years.sum()
     )
     np.testing.assert_allclose(precipitation.calculate_sdii(rain).sdii, years.mean())
-    result = precipitation.calculate_rain_days(rain, [10, 12.5])
+    result = precipitation.calculate_rain_days(rain, [10, 10.00001, 12.5])
+    assert {"r10mm", "r10.00001mm"} <= set(result)
     for name, limit in (("r10mm", 10), ("r12.5mm", 12.5)):
         np.testing.assert_array_equal(
             result[name], years.agg(lambda v, x=limit: (v >= x).sum())
@@ -248,6 +253,15 @@ def test_constant_flow_has_no_events(value: float) -> None:
     q.attrs["units"] = "m3 s-1"
     assert streamflow.calculate_high_flow(q, REFERENCE).high_flow_days.sum() == 0
     assert streamflow.calculate_low_flow(q, REFERENCE).low_flow_days.sum() == 0
+
+
+def test_river_dry_on_more_days_than_the_threshold_has_no_low_flow() -> None:
+    q = np.ones(10_957)
+    q[:547] = 0
+    q[-18:] = np.nan
+    result = streamflow.calculate_low_flow(_create(q, "m3 s-1"), REFERENCE)
+    assert (result.low_flow_threshold == 0).all()
+    assert result.low_flow_days.sum() == 0
 
 
 def test_threshold_needs_most_of_the_reference() -> None:
