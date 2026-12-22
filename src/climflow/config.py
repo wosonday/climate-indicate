@@ -65,21 +65,29 @@ class InputConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    format: Literal["csv", "netcdf", "swat"]
+    format: Literal["csv", "netcdf"]
     path: Path | None = None
     metadata: Path | None = None
-    reaches: dict[str, StrictInt] | None = Field(default=None, min_length=1)
     variables: dict[VariableName, VariableConfig] = Field(min_length=1)
+
+    @property
+    def has_station_columns(self) -> bool:
+        """Whether the input is one CSV file with a column for each station."""
+        return (
+            self.format == "csv"
+            and self.path is not None
+            and self.path.suffix.lower() == ".csv"
+        )
 
     @model_validator(mode="after")
     def _validate_format_fields(self) -> Self:
-        if self.format != "swat" and self.reaches is not None:
-            raise ValueError("'reaches' is only supported for SWAT input.")
-        if self.format == "swat":
-            self._validate_swat_fields()
-        elif self.format == "csv":
-            if self.path is None or self.metadata is None:
-                raise ValueError("CSV input requires 'path' and 'metadata'.")
+        if self.format == "csv":
+            if self.path is None:
+                raise ValueError("CSV input requires 'path'.")
+            if self.has_station_columns and len(self.variables) != 1:
+                raise ValueError("One CSV file for all stations holds one variable.")
+            if self.metadata is None and not self.has_station_columns:
+                raise ValueError("A folder of CSV files requires 'metadata'.")
             for key, variable in self.variables.items():
                 if variable.path is not None:
                     raise ValueError(f"CSV variable {key!r} cannot specify 'path'.")
@@ -90,14 +98,6 @@ class InputConfig(BaseModel):
         elif self.path is None and any(v.path is None for v in self.variables.values()):
             raise ValueError("NetCDF requires 'path' on the input or every variable.")
         return self
-
-    def _validate_swat_fields(self) -> None:
-        if self.path is None or self.reaches is None or self.metadata is not None:
-            raise ValueError("SWAT input takes 'path' and 'reaches', not 'metadata'.")
-        if set(self.variables) != {"q"}:
-            raise ValueError("SWAT input provides only the variable 'q'.")
-        if self.variables["q"].path is not None:
-            raise ValueError("SWAT variable 'q' cannot specify 'path'.")
 
 
 class Rx5dayConfig(BaseModel):

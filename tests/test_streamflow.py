@@ -116,9 +116,21 @@ def test_flow_duration_by_hand() -> None:
 @pytest.mark.parametrize(("missing", "is_missing"), [(20, False), (21, True)])
 def test_flow_duration_needs_valid_days(missing: int, is_missing: bool) -> None:
     values = np.arange(100.0)
-    values[:missing] = np.nan
+    values[1 : 1 + missing] = np.nan
     result = calculate_flow_duration(_series(values), [50])
     assert result.flow_duration.isnull().item() is is_missing
+
+
+def test_flow_duration_uses_the_stations_own_record() -> None:
+    q = _random_flow("2001-01-01", "2002-12-31")
+    padded = q.pad(time=(1000, 500))
+    padded = _series(padded.values, "1998-04-07")
+    result, expected = _flow_duration(padded), _flow_duration(q)
+    np.testing.assert_allclose(result.flow_duration, expected.flow_duration)
+    assert (result.flow_duration_valid_fraction == 1).all()
+    empty = _flow_duration(_series(np.full(100, np.nan)))
+    assert empty.flow_duration.isnull().all()
+    assert (empty.flow_duration_valid_fraction == 0).all()
 
 
 def test_base_flow_by_hand() -> None:
@@ -303,7 +315,7 @@ def test_chunks_do_not_change_results(calculate: Yearly) -> None:
 
 @pytest.mark.parametrize("calculate", ALL)
 @pytest.mark.parametrize("use_dask", [False, True])
-@pytest.mark.parametrize("bad", [-99, np.inf])
+@pytest.mark.parametrize("bad", [-99, np.inf, 6_660_609])
 def test_bad_values_raise(calculate: Yearly, use_dask: bool, bad: float) -> None:
     q = _random_flow()
     q[10] = bad

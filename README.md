@@ -1,6 +1,6 @@
 # climflow
 
-Công cụ tính các chỉ số về mưa, hạn, nhiệt độ, độ ẩm và dòng chảy từ dữ liệu trạm dạng CSV, dữ liệu lưới dạng NetCDF hoặc kết quả SWAT 2012 bằng một tệp cấu hình YAML và một dòng lệnh duy nhất. Cùng một định nghĩa chỉ số sẽ cho kết quả nhất quán giữa các định dạng đầu vào.
+Công cụ tính các chỉ số về mưa, hạn, nhiệt độ, độ ẩm và dòng chảy từ dữ liệu trạm dạng CSV hoặc dữ liệu lưới dạng NetCDF bằng một tệp cấu hình YAML và một dòng lệnh duy nhất. Cùng một định nghĩa chỉ số sẽ cho kết quả nhất quán giữa hai định dạng đầu vào.
 
 ## Cài đặt
 
@@ -25,14 +25,12 @@ Dữ liệu đầu vào phải là **dữ liệu theo ngày**.
 
 - **Dữ liệu trạm (CSV):**
   - Một thư mục chứa tệp `<id>.csv` cho từng trạm, mã hóa UTF-8 (có hoặc không có BOM).
-  - Mỗi tệp trạm có cột `date` theo ngày với định dạng **`YYYY-MM-DD`** hoặc **`YYYYMMDD`** và một cột cho mỗi biến khai báo trong `variables` của YAML. Giá trị thiếu để ô trống (không dùng mã như `-99`, vì giá trị ngoài khoảng hợp lý sẽ bị báo lỗi).
+  - Mỗi tệp trạm có cột `date` theo ngày với định dạng **`YYYY-MM-DD`** hoặc **`YYYYMMDD`** và một cột cho mỗi biến khai báo trong `variables` của YAML. Giá trị thiếu để ô trống hoặc ghi `NA` (không dùng mã như `-99`, vì giá trị ngoài khoảng hợp lý sẽ bị báo lỗi).
   - Một tệp siêu dữ liệu trạm (ví dụ `stations.csv`) gồm các cột `id,name,lat,lon,elev` (cột `elev` là tùy chọn). Mã trạm được giữ nguyên dạng văn bản (ví dụ `007` không bị mất số `0` đầu).
+- **Một tệp CSV cho mọi trạm:** cột `date` và mỗi trạm một cột, tên cột là mã trạm. Mỗi tệp chỉ chứa một biến. Không cần tệp siêu dữ liệu trạm.
 - **Dữ liệu lưới (NetCDF):**
   - Một tệp `.nc` chứa mọi biến, hoặc mỗi biến một tệp (khai báo `path` cho từng biến). Các biến phải có cùng ngày và cùng lưới.
   - Tệp có trục thời gian theo ngày và thuộc tính đơn vị (`units`, ví dụ `mm d-1` hoặc `kg m-2 s-1`). Nếu tệp chưa có thuộc tính đơn vị hoặc chỉ ghi giá trị giữ chỗ (placeholder như `unknown`, `-`, `none`), cần khai báo `units` trong tệp YAML.
-- **Kết quả SWAT 2012:**
-  - Thư mục chạy có `output.rch` in theo ngày (`IPRINT` 1, `ICALEN` 0) và đúng `file.cio` của lần chạy đó. `output.rch` không ghi năm, nên năm được lấy từ `file.cio`; số ngày không khớp thì chương trình dừng. Đừng sửa `file.cio` sau khi chạy SWAT: dời `IYR` đúng 4 năm thì chương trình không phát hiện được.
-  - Chưa đọc được SWAT+ và kết quả in theo tháng.
 
 ## Cấu hình YAML
 
@@ -40,9 +38,9 @@ Tạo tệp cấu hình (ví dụ `config.yaml`). Các đường dẫn tương �
 
 ```yaml
 input:
-  format: csv            # csv | netcdf | swat
+  format: csv            # csv | netcdf
   path: weather/         # CSV folder with <id>.csv, or one NetCDF file
-  metadata: stations.csv # csv only; required there
+  metadata: stations.csv # csv folder only; required there
   variables:             # pr, tasmax, tasmin, tas, hurs, q
     pr: {name: precip, units: mm d-1}
     tasmax: {name: tmax, units: degC}
@@ -70,20 +68,19 @@ input:
     tasmin: {name: tasmin, path: tasmin_day.nc}
 ```
 
-Với kết quả SWAT, `reaches` đặt tên cho các đoạn sông cần tính:
+Với một tệp CSV cho mọi trạm, `path` là tệp `.csv`:
 
 ```yaml
 input:
-  format: swat
-  path: TxtInOut/
-  reaches: {CungSon: 5, AnKhe: 32}
+  format: csv
+  path: daily_streamflow.csv     # date,Q_BA_0001,Q_BA_0003,...
   variables:
-    q: {name: FLOW_OUTcms}   # or FLOW_INcms
-year_start_month: 9
+    q: {name: q, units: m3 s-1}  # name is not used here
+year_start_month: 6
 indices:
   - id: q7min
   - id: flow_duration
-    exceedance: [5, 50, 95]  # % of time; optional
+    exceedance: [5, 50, 95]      # % of time; optional
 ```
 
 Lưu ý cấu hình:
@@ -114,9 +111,9 @@ Lưu ý cấu hình:
 | `sri` | `q` | Chỉ số dòng chảy chuẩn hóa theo tháng, cùng cách tính với `spi`; cần `reference_period` |
 
 Quy tắc cho dòng chảy:
-- Lưu lượng âm hoặc vô hạn làm chương trình dừng. Năm thiếu quá 15 ngày cho `NaN`.
+- Lưu lượng âm hoặc trên 400.000 m³/s làm chương trình dừng và báo tên trạm, ngày. Năm thiếu quá 15 ngày cho `NaN`.
 - `bfi` dùng phương pháp cực tiểu trơn của Viện Thủy văn Anh (khối 5 ngày, hệ số 0,9), khác `base_flow_index` của xclim. Năm có hơn 10% số ngày không xác định được dòng chảy nền cho `NaN`.
-- `flow_duration` cho `NaN` khi chuỗi có dưới 80% số ngày hợp lệ.
+- `flow_duration` cho `NaN` khi trạm có dưới 80% số ngày hợp lệ, tính từ ngày đo đầu đến ngày đo cuối của trạm đó.
 - Ở miền Trung, mùa lũ kéo qua cuối năm dương lịch, nên đặt `year_start_month` theo năm thủy văn.
 
 Quy tắc cho nhiệt độ và độ ẩm:
@@ -147,7 +144,7 @@ Khi chạy thành công, lệnh trả về mã `0` và in ra đường dẫn t�
 
 Trong thư mục `output.path`:
 
-- **Với đầu vào CSV hoặc SWAT:** mỗi chỉ số một tệp `<id>.csv` ở dạng bảng dài (`time,station,<các_biến>`; riêng `flow_duration` có cột `exceedance` thay cho `time`). Ngày ghi theo định dạng `YYYY-MM-DD`, giá trị `NaN` được ghi là ô trống, và mã trạm được giữ nguyên dạng văn bản (ví dụ `007`).
+- **Với đầu vào CSV:** mỗi chỉ số một tệp `<id>.csv` ở dạng bảng dài (`time,station,<các_biến>`; riêng `flow_duration` có cột `exceedance` thay cho `time`). Ngày ghi theo định dạng `YYYY-MM-DD`, giá trị `NaN` được ghi là ô trống, và mã trạm được giữ nguyên dạng văn bản (ví dụ `007`).
 - **Với đầu vào NetCDF:** mỗi chỉ số một tệp `<id>.nc`.
 - **`manifest.json`:** ghi lại trạng thái chạy (`status`), cấu hình đã giải quyết đường dẫn, đường dẫn dữ liệu đầu vào, danh sách tệp kết quả, cùng phiên bản của Python, `climflow`, `xclim`, `climate-indices`, `xarray` và `numpy` để tái lập kết quả.
 

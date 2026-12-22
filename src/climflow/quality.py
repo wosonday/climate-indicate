@@ -37,6 +37,8 @@ def get_year_start_freq(year_start_month: int) -> str:
 
 _TEMPERATURE_RANGE = (-90, 60)
 _HUMIDITY_RANGE = (0, 105)
+# The largest river, the Amazon, stays below 400 000 m3/s.
+_DISCHARGE_RANGE = (0, 400_000)
 # Units and plausible range of daily values made from hourly data.
 _HOURLY_RULES = {
     "vpd_hourly": ("kPa", 0.0, 20.0),
@@ -100,14 +102,18 @@ def _check_values(da: xr.DataArray, errors: dict[str, xr.DataArray]) -> None:
             for message, mask in errors.items()
         }
     ).compute()
-    for message in errors:
+    for message, mask in errors.items():
         invalid = checks[message]
         if not invalid.any():
             continue
+        text = message
         if "station" in da.dims:
             stations = da["station"].isel(station=invalid).values
-            message += f" at stations {', '.join(map(str, stations))}"
-        raise ValueError(message)
+            text += f" at stations {', '.join(map(str, stations))}"
+        if mask.dims == ("time", "station"):
+            first = mask["time"].values[mask.any("station").values][0]
+            text += f", first on {str(first)[:10]}"
+        raise ValueError(text)
 
 
 def standardize_precipitation(
@@ -195,15 +201,17 @@ def validate_rain_values(pr: xr.DataArray) -> xr.DataArray:
 def standardize_discharge(
     da: xr.DataArray, declared_units: str | None = None
 ) -> xr.DataArray:
-    """Convert discharge to m3 s-1 and reject infinite or negative values."""
+    """Convert discharge to m3 s-1 and reject impossible values."""
     q, _ = _convert_units(da, "q", "m3 s-1", declared_units)
-    _check_values(q, {"q is negative or infinite": (q < 0) | (q == np.inf)})
+    low, high = _DISCHARGE_RANGE
+    is_wrong = (q < low) | (q > high)
+    _check_values(q, {f"Found discharge (q) outside {low} to {high} m3 s-1": is_wrong})
     return q
 
 
 def validate_discharge_values(q: xr.DataArray) -> xr.DataArray:
-    """Reject infinite or negative discharge; lazy input raises when computed."""
-    return _validate_range(q, 0, np.finfo(float).max, "discharge (m3 s-1)")
+    """Reject impossible discharge; lazy input raises when computed."""
+    return _validate_range(q, *_DISCHARGE_RANGE, "discharge (m3 s-1)")
 
 
 def _validate_range_block(

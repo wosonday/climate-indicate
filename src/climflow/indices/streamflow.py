@@ -89,11 +89,17 @@ def calculate_q95(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
 def calculate_flow_duration(q: xr.DataArray, exceedance: Sequence[float]) -> xr.Dataset:
     """Compute the flow duration curve of the whole record.
 
-    exceedance lists percentages of time. Less than 80% valid days gives NaN.
+    exceedance lists percentages of time. Less than 80% valid days between the first
+    and last valid day of a station gives NaN.
     """
     q = _prepare_discharge(q)
     q = _gather_time(q)
-    share = q.notnull().mean("time")
+    # A station counts from its own first to last valid day.
+    valid = q.notnull()
+    counts = valid.cumsum("time")
+    total = valid.sum("time")
+    span = (counts > 0).sum("time") - (counts == total).sum("time") + 1
+    share = (total / span).where(total > 0, 0)
     curve = _exceeded_flow(q, list(exceedance)).where(share >= MIN_VALID_SHARE)
     curve = curve.rename(quantile="exceedance").assign_coords(
         exceedance=("exceedance", list(exceedance), {"units": "%"})

@@ -328,48 +328,20 @@ def test_plain_indices_forbid_options(tmp_path: Path, index: str) -> None:
         load_config(_write_config(tmp_path, data))
 
 
-def _swat_config() -> dict[str, Any]:
+def _streamflow_config() -> dict[str, Any]:
     data = _base_config()
-    data["input"] = {
-        "format": "swat",
-        "path": "TxtInOut/",
-        "reaches": {"outlet": 5},
-        "variables": {"q": {"name": "FLOW_OUTcms"}},
-    }
+    data["input"]["variables"] = {"q": {"name": "discharge", "units": "m3 s-1"}}
     data["indices"] = [{"id": "q7min"}, {"id": "sri", "scales": [3]}]
     return data
 
 
-def test_swat_input_is_accepted(tmp_path: Path) -> None:
-    cfg = load_config(_write_config(tmp_path, _swat_config()))
-    assert cfg.input.path == tmp_path.resolve() / "TxtInOut"
-    assert cfg.input.reaches == {"outlet": 5}
-
-
-@pytest.mark.parametrize(
-    ("changes", "message"),
-    [
-        ({"reaches": None}, "takes 'path' and 'reaches'"),
-        ({"path": None}, "takes 'path' and 'reaches'"),
-        ({"reaches": {}}, "at least 1"),
-        ({"reaches": {"outlet": "5"}}, "valid integer"),
-        ({"metadata": "stations.csv"}, "not 'metadata'"),
-        ({"variables": {"pr": {"name": "pr"}}}, "only the variable 'q'"),
-        ({"variables": {"q": {"name": "q", "path": "a"}}}, "cannot specify 'path'"),
-        ({"format": "netcdf"}, "only supported for SWAT"),
-    ],
-)
-def test_wrong_swat_input_is_rejected(
-    tmp_path: Path, changes: dict[str, Any], message: str
-) -> None:
-    data = _swat_config()
-    data["input"].update(changes)
-    with pytest.raises(ValidationError, match=message):
-        load_config(_write_config(tmp_path, data))
+def test_streamflow_config_is_accepted(tmp_path: Path) -> None:
+    cfg = load_config(_write_config(tmp_path, _streamflow_config()))
+    assert [index.id for index in cfg.indices] == ["q7min", "sri"]
 
 
 def test_sri_requires_reference_period(tmp_path: Path) -> None:
-    data = _swat_config()
+    data = _streamflow_config()
     del data["reference_period"]
     with pytest.raises(ValidationError, match="reference_period"):
         load_config(_write_config(tmp_path, data))
@@ -377,7 +349,17 @@ def test_sri_requires_reference_period(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("exceedance", [[], [0], [100], [5, 5], [95, 5]])
 def test_wrong_exceedance_is_rejected(tmp_path: Path, exceedance: list[float]) -> None:
-    data = _swat_config()
+    data = _streamflow_config()
     data["indices"] = [{"id": "flow_duration", "exceedance": exceedance}]
     with pytest.raises(ValidationError, match="exceedance"):
+        load_config(_write_config(tmp_path, data))
+
+
+def test_one_csv_for_all_stations(tmp_path: Path) -> None:
+    data = _streamflow_config()
+    data["input"]["path"] = "flow.csv"
+    del data["input"]["metadata"]
+    assert load_config(_write_config(tmp_path, data)).input.has_station_columns
+    data["input"]["variables"]["pr"] = {"name": "rain", "units": "mm d-1"}
+    with pytest.raises(ValidationError, match="one variable"):
         load_config(_write_config(tmp_path, data))

@@ -412,3 +412,53 @@ def test_hourly_vpd_is_converted_and_checked(tmp_path: Path) -> None:
     data.to_netcdf(path, engine="h5netcdf")
     with pytest.raises(ValueError, match="vpd_hourly outside 0 to 20 kPa"):
         read_dataset(cfg)
+
+
+def _write_wide_csv(folder: Path, text: str, **changes: Path) -> InputConfig:
+    path = folder / "flow.csv"
+    path.write_text(text, encoding="utf-8")
+    q = VariableConfig(name="q", units="m3/s")
+    return InputConfig(format="csv", path=path, variables={"q": q}, **changes)
+
+
+WIDE = '"date","007","B"\n"20010103",3,NA\n"20010101",1,10\n"20010102",,20\n'
+
+
+def test_one_csv_with_a_column_per_station(tmp_path: Path) -> None:
+    q = read_dataset(_write_wide_csv(tmp_path, WIDE))["q"]
+    assert q.dims == ("time", "station")
+    assert q.attrs["units"] == "m3 s-1"
+    assert q.station.values.tolist() == ["007", "B"]
+    np.testing.assert_array_equal(q, [[1, 10], [np.nan, 20], [3, np.nan]])
+
+
+def test_metadata_chooses_station_columns(tmp_path: Path) -> None:
+    metadata = tmp_path / "stations.csv"
+    metadata.write_text("id,name,lat,lon\nB,Ba,13,109\n", encoding="utf-8")
+    q = read_dataset(_write_wide_csv(tmp_path, WIDE, metadata=metadata))["q"]
+    assert q.station.values.tolist() == ["B"]
+    assert q.lat.values.tolist() == [13]
+    metadata.write_text("id,name,lat,lon\nC,Ca,13,109\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing column 'C'"):
+        read_dataset(_write_wide_csv(tmp_path, WIDE, metadata=metadata))
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("date,A,A\n2001-01-01,1,2\n", "duplicate station ID"),
+        ("date,A,\n2001-01-01,1,2\n", "missing or duplicate station ID"),
+        ("day,A\n2001-01-01,1\n", "missing column 'date'"),
+        ("date\n2001-01-01\n", "no stations"),
+        ("date,A\n2001-01-01,x\n", "flow.csv: A"),
+    ],
+)
+def test_wrong_wide_csv_raises(tmp_path: Path, text: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        read_dataset(_write_wide_csv(tmp_path, text))
+
+
+def test_impossible_discharge_names_station_and_day(tmp_path: Path) -> None:
+    text = "date,A,B\n2001-01-01,1,2\n2001-01-02,1,6660609\n"
+    with pytest.raises(ValueError, match="stations B, first on 2001-01-02"):
+        read_dataset(_write_wide_csv(tmp_path, text))

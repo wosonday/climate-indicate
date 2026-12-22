@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import xarray as xr
 
@@ -16,7 +17,6 @@ from climflow.quality import (
     standardize_precipitation,
     standardize_temperature,
 )
-from climflow.swat import read_swat_reaches
 
 
 def _read_table(
@@ -24,6 +24,7 @@ def _read_table(
     required: tuple[str, ...],
     empty_message: str,
     optional: tuple[str, ...] = (),
+    missing_marks: tuple[str, ...] = ("",),
 ) -> pd.DataFrame:
     columns = set(required + optional)
     try:  # boundary: parse
@@ -33,7 +34,7 @@ def _read_table(
             encoding="utf-8-sig",
             dtype=str,
             keep_default_na=False,
-            na_values=[""],
+            na_values=list(missing_marks),
         )
     except pd.errors.EmptyDataError as error:
         raise ValueError(f"{path.name}: {empty_message}") from error
@@ -63,9 +64,11 @@ def _check_daily_steps(source: str, dates: pd.Index) -> None:
             raise ValueError(f"{source}: expected daily data")
 
 
-def _read_station(path: Path, cfg: InputConfig) -> pd.DataFrame:
-    columns = tuple(variable.name for variable in cfg.variables.values())
-    table = _read_table(path, ("date", *columns), "no days of data")
+def _read_days(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
+    """Read numeric columns by day; empty cells and NA are missing days."""
+    table = _read_table(
+        path, ("date", *columns), "no days of data", missing_marks=("", "NA")
+    )
     message = f"{path.name}: dates must be YYYY-MM-DD or YYYYMMDD"
     pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8}"
     if not table["date"].str.fullmatch(pattern, na=False).all():
@@ -77,36 +80,65 @@ def _read_station(path: Path, cfg: InputConfig) -> pd.DataFrame:
     _check_daily_steps(path.name, dates.sort_values())
     return pd.DataFrame(
         {
-            key: _read_numeric_column(table, variable.name, path).to_numpy(dtype=float)
-            for key, variable in cfg.variables.items()
+            column: _read_numeric_column(table, column, path).to_numpy(dtype=float)
+            for column in columns
         },
         index=dates,
     )
 
 
-def _read_csv(cfg: InputConfig) -> xr.Dataset:
-    if cfg.metadata is None or cfg.path is None:
-        raise ValueError("CSV input requires metadata and path")
+def _read_station_columns(path: Path) -> list[str]:
+    """Return the station IDs in the header of a CSV file with one column each."""
+    header = pd.read_csv(path, header=None, nrows=1, dtype=str, encoding="utf-8-sig")
+    columns = header.iloc[0]
+    if columns.isna().any() or columns.duplicated().any():
+        raise ValueError(f"{path.name}: missing or duplicate station ID")
+    stations = [column for column in columns if column != "date"]
+    if not stations:
+        raise ValueError(f"{path.name}: no stations")
+    return stations
+
+
+def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarray]]]:
+    """Return station IDs and their coordinates."""
     metadata = _read_table(
-        cfg.metadata, ("id", "name", "lat", "lon"), "no stations", optional=("elev",)
+        path, ("id", "name", "lat", "lon"), "no stations", optional=("elev",)
     )
     ids = metadata["id"]
     if ids.isna().any() or ids.duplicated().any():
-        raise ValueError(f"{cfg.metadata.name}: missing or duplicate station ID")
+        raise ValueError(f"{path.name}: missing or duplicate station ID")
     coordinates = {"name": ("station", metadata["name"].to_numpy())}
     for column in ("lat", "lon", "elev"):
         if column in metadata:
-            values = _read_numeric_column(metadata, column, cfg.metadata)
+            values = _read_numeric_column(metadata, column, path)
             if column != "elev" and values.isna().any():
-                raise ValueError(f"{cfg.metadata.name}: missing {column}")
+                raise ValueError(f"{path.name}: missing {column}")
             coordinates[column] = ("station", values.to_numpy())
-    stations = [_read_station(cfg.path / f"{sid}.csv", cfg) for sid in ids]
-    data = pd.concat(stations, axis=1, sort=False)
+    return ids.to_list(), coordinates
+
+
+def _read_csv(cfg: InputConfig) -> xr.Dataset:
+    if cfg.path is None:
+        raise ValueError("CSV input requires 'path'")
+    coordinates: dict[str, tuple[str, np.ndarray]] = {}
+    if cfg.metadata is not None:
+        ids, coordinates = _read_metadata(cfg.metadata)
+    else:
+        ids = _read_station_columns(cfg.path)
+    if cfg.has_station_columns:
+        _read_station_columns(cfg.path)  # rejects duplicate columns
+        (key,) = cfg.variables
+        data = {key: _read_days(cfg.path, tuple(ids))}
+    else:
+        names = tuple(variable.name for variable in cfg.variables.values())
+        stations = [_read_days(cfg.path / f"{sid}.csv", names) for sid in ids]
+        table = pd.concat(stations, axis=1, sort=False)
+        data = {key: table[[v.name]] for key, v in cfg.variables.items()}
     return xr.Dataset(
-        {key: (("time", "station"), data[[key]].to_numpy()) for key in cfg.variables},
+        {key: (("time", "station"), table.to_numpy()) for key, table in data.items()},
         coords={
-            "time": data.index.to_numpy(),
-            "station": ids.to_numpy(),
+            "time": next(iter(data.values())).index.to_numpy(),
+            "station": ids,
             **coordinates,
         },
     )
@@ -148,23 +180,10 @@ def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
     return result
 
 
-def _read_swat(cfg: InputConfig) -> xr.Dataset:
-    if cfg.path is None or cfg.reaches is None:
-        raise ValueError("SWAT input requires path and reaches")
-    column = cfg.variables["q"].name
-    return xr.Dataset({"q": read_swat_reaches(cfg.path, cfg.reaches, column)})
-
-
-def _read_raw(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
-    if cfg.format == "swat":
-        return _read_swat(cfg)
-    return _read_csv(cfg) if cfg.format == "csv" else _read_netcdf(cfg, files)
-
-
 def read_dataset(cfg: InputConfig) -> xr.Dataset:
     """Read daily data in canonical units with time first and gaps filled by NaN."""
     with ExitStack() as files:
-        raw = _read_raw(cfg, files)
+        raw = _read_csv(cfg) if cfg.format == "csv" else _read_netcdf(cfg, files)
         variables: dict[str, xr.DataArray] = {}
         for key, variable in cfg.variables.items():
             daily = standardize_daily_time(raw[key])

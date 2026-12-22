@@ -109,7 +109,7 @@ def _write_csv(dataset: xr.Dataset, path: Path) -> None:
 
 
 def _write_result(dataset: xr.Dataset, path: Path, input_format: str) -> None:
-    if input_format != "netcdf":
+    if input_format == "csv":
         _write_csv(dataset, path)
     else:
         dataset.to_netcdf(path, engine="h5netcdf")
@@ -189,7 +189,7 @@ def run(config_path: Path) -> Path:
     )
     try:
         output_files: list[str] = []
-        extension = ".nc" if cfg.input.format == "netcdf" else ".csv"
+        extension = ".csv" if cfg.input.format == "csv" else ".nc"
         with read_dataset(cfg.input) as dataset:
             if cfg.reference_period is not None:
                 check_reference_coverage(dataset.time, cfg.reference_period)
