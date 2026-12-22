@@ -3,6 +3,8 @@
 import importlib.metadata
 import json
 import platform
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -289,6 +291,21 @@ def test_failed_run_leaves_no_results(
         run(cfg_path)
     assert not out_dir.exists()
     assert list(tmp_path.glob(".results*")) == []
+
+
+@pytest.mark.parametrize("command", ["validate", "run"])
+def test_cli_has_empty_stderr(tmp_path: Path, command: str) -> None:
+    _write_csv_dataset(tmp_path, *_make_daily_rain("2001-01-01", "2001-12-31"))
+    config = _write_yaml(
+        tmp_path / "config.yaml", _csv_config_payload(indices=[{"id": "rx5day"}])
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "climflow.cli", command, str(config)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stderr == ""
 
 
 def test_validate_bad_config_returns_1(

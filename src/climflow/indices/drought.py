@@ -9,6 +9,7 @@ from climate_indices.drought import indices as climate_indices
 
 from climflow.quality import (
     calculate_valid_fraction,
+    check_daily_axis,
     check_precipitation_units,
     check_reference_coverage,
 )
@@ -22,6 +23,7 @@ def _calculate_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.Data
 
 def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     """Return rainfall in mm for complete calendar months and NaN otherwise."""
+    check_daily_axis(pr)
     check_precipitation_units(pr)
     totals, _ = _calculate_monthly_rainfall(pr)
     return totals
@@ -32,6 +34,7 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
 
     reference_totals has shape (reference years, 12): accumulated rainfall in mm
     per calendar month, NaN where the accumulation is incomplete.
+    Column 0 is January and column 11 is December.
     """
     # TODO(human)
     return np.zeros(12, dtype=bool)
@@ -59,6 +62,7 @@ def calculate_spi(
     pr: xr.DataArray, scales: Sequence[int], reference_period: tuple[int, int]
 ) -> xr.Dataset:
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
+    check_daily_axis(pr)
     check_precipitation_units(pr)
     check_reference_coverage(pr, reference_period)
     start, end = reference_period
@@ -80,8 +84,9 @@ def calculate_spi(
         )
         totals = totals.reindex(time=months_from_january)
     if totals.chunks is not None:
-        totals = totals.chunk({"time": -1})
-        fraction = fraction.chunk({"time": -1})
+        totals = totals.chunk(
+            {dim: -1 if dim == "time" else "auto" for dim in totals.dims}
+        )
 
     days = fraction.time.dt.days_in_month
     valid_days = (fraction * days).round()
@@ -103,7 +108,11 @@ def calculate_spi(
             keep_attrs=False,
         )
         spi = spi.isel(time=slice(padding, None)).transpose(*fraction.dims)
-        coverage = valid_days.rolling(time=scale).sum() / days.rolling(time=scale).sum()
+        coverage = (
+            fraction
+            if scale == 1
+            else valid_days.rolling(time=scale).sum() / days.rolling(time=scale).sum()
+        )
         result[f"spi_{scale}"] = spi.assign_attrs(units="1")
         result[f"spi_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
     return result

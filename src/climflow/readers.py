@@ -17,7 +17,7 @@ def _read_table(
         table = pd.read_csv(
             path,
             encoding="utf-8-sig",
-            dtype={"id": str, "name": str, "date": str},
+            dtype=str,
             keep_default_na=False,
             na_values=[""],
         )

@@ -35,6 +35,11 @@ def test_known_values() -> None:
     assert out["rx5day_valid_fraction"].values == pytest.approx([1.0, 1.0])
 
 
+def test_missing_row_raises() -> None:
+    with pytest.raises(ValueError, match="daily"):
+        calculate_rx5day(_sample_pr().drop_sel(time="2001-12-31"))
+
+
 def test_missing_day_blanks_only_its_year() -> None:
     pr = _sample_pr()
     pr[100] = np.nan

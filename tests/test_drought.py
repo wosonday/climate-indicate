@@ -1,10 +1,14 @@
 """Tests for monthly rainfall and the standardized precipitation index."""
 
+from math import prod
+
+import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
+from dask.callbacks import Callback
 
 from climflow.indices.drought import calculate_monthly_total, calculate_spi
 
@@ -34,10 +38,19 @@ def test_spi_requires_units_before_reference_check(pr: xr.DataArray) -> None:
         calculate_spi(pr.drop_attrs(), [1], (1961, 1990))
 
 
+def test_missing_row_raises(pr: xr.DataArray) -> None:
+    gap = pr.sel(time=slice("2001", "2002")).drop_sel(time="2001-12-31")
+    with pytest.raises(ValueError, match="daily"):
+        calculate_monthly_total(gap)
+    with pytest.raises(ValueError, match="daily"):
+        calculate_spi(gap, [1], (2001, 2002))
+
+
 def test_matches_library(pr: xr.DataArray) -> None:
-    actual = calculate_spi(pr, [1, 3], REFERENCE)
+    scales = (1, 3, 6, 12)
+    actual = calculate_spi(pr, scales, REFERENCE)
     totals = pr.resample(time="MS").sum()
-    for scale in (1, 3):
+    for scale in scales:
         assert actual[f"spi_{scale}"].attrs["units"] == "1"
         assert actual[f"spi_{scale}_valid_fraction"].attrs["units"] == "1"
         expected = climate_indices.spi(
@@ -198,6 +211,43 @@ def test_grid_with_ocean_cell(pr: xr.DataArray, use_dask: bool) -> None:
         spi = result[f"spi_{scale}"]
         assert spi.isel(lon=0).isnull().all()
         assert np.isfinite(spi.isel(lon=1, time=slice(scale - 1, None))).all()
+
+
+def test_large_grid_has_bounded_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    time = xr.date_range("1981-01-01", "2060-12-31", freq="D")
+    grid = xr.DataArray(
+        da.zeros((len(time), 1000, 1000), chunks=(16, 1000, 1000)),
+        dims=("time", "lat", "lon"),
+        coords={"time": time},
+        attrs={"units": "mm d-1"},
+    )
+    # Supply the known monthly totals and fractions for this all-zero grid.
+    # This isolates rechunking from the cost of building 960 resampling graphs.
+    def get_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
+        months = pr.time[pr.time.dt.day == 1]
+        totals = xr.DataArray(
+            da.zeros((len(months), 1000, 1000), chunks=(12, 1000, 1000)),
+            dims=pr.dims,
+            coords={"time": months},
+            attrs={"units": "mm"},
+        )
+        return totals, xr.ones_like(totals).assign_attrs(units="1")
+
+    monkeypatch.setattr(
+        "climflow.indices.drought._calculate_monthly_rainfall", get_monthly_rainfall
+    )
+
+    def reject_compute(_graph: object) -> None:
+        pytest.fail("The grid must stay lazy")
+
+    with Callback(start=reject_compute):
+        result = calculate_spi(grid, [1], REFERENCE)
+    for name in ("spi_1", "spi_1_valid_fraction"):
+        data = result[name]
+        assert data.chunks is not None
+        assert data.shape == (80 * 12, 1000, 1000)
+        largest_block = prod(max(axis) for axis in data.chunks) * data.dtype.itemsize
+        assert largest_block <= 256 * 1024**2
 
 
 def test_dask_equals_memory(pr: xr.DataArray) -> None:

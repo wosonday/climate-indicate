@@ -3,15 +3,15 @@
 import argparse
 import logging
 import sys
-from collections.abc import Sequence
+import warnings
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
-from climate_indices import logging_config
 from pydantic import ValidationError
 
 from climflow.config import load_config
-from climflow.runner import run
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -33,9 +33,21 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _configure_cli_logging() -> None:
-    logging_config.configure_logging(log_level="WARNING")
-    logging.getLogger("climate_indices").setLevel(logging.WARNING)
+@contextmanager
+def _quiet_cli_imports() -> Iterator[None]:
+    pint_logger = logging.getLogger("pint")
+    previous_level = pint_logger.level
+    pint_logger.setLevel(logging.ERROR)
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r"Import\(s\) unavailable to set up matplotlib support",
+                category=UserWarning,
+            )
+            yield
+    finally:
+        pint_logger.setLevel(previous_level)
 
 
 def _format_error(error: ValueError | OSError | yaml.YAMLError) -> str:
@@ -59,12 +71,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the climflow command-line interface."""
     parser = _build_parser()
     args = parser.parse_args(argv)
-    _configure_cli_logging()
     try:  # boundary: ui
         if args.command == "validate":
             load_config(args.config)
         else:
-            manifest_path = run(args.config)
+            with _quiet_cli_imports():
+                from climate_indices import logging_config
+
+                from climflow import runner
+
+            logging_config.configure_logging(log_level="WARNING")
+            logging.getLogger("climate_indices").setLevel(logging.WARNING)
+            manifest_path = runner.run(args.config)
             print(manifest_path)
     except (ValueError, OSError, yaml.YAMLError) as error:
         print(_format_error(error), file=sys.stderr)
