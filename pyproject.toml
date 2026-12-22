@@ -1,0 +1,50 @@
+[project]
+name = "climflow"
+version = "0.1.0"
+description = "Climate indices from station CSV and gridded data"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "climate-indices>=3.4.0,<4",
+    "dask[array]>=2026.8.0",
+    "h5netcdf>=1.6.3",
+    "h5py>=3.11",
+    "numpy>=2.5",
+    "pandas>=2.2",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
+    "xarray>=2026.1.0",
+    "xclim>=1.0.2,<2",
+]
+
+[project.scripts]
+climflow = "climflow.cli:main"
+
+[dependency-groups]
+dev = ["basedpyright", "pandas-stubs", "pytest>=9.2.0", "ruff", "types-pyyaml"]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.basedpyright]
+typeCheckingMode = "standard"
+pythonVersion = "3.14"
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+extend-exclude = ["scripts"]
+
+[tool.ruff.lint]
+select = [
+    "F", "E", "W", "I", "N", "UP", "B", "SIM", "RET", "PIE", "C4", "BLE", "TRY", "PT", "ERA", "PGH",
+    "RUF100", "PLC2401", "PLC2403", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+]
+ignore = ["E501", "TRY003"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
