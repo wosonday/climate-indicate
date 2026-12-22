@@ -1,0 +1,15 @@
+# Harness runtime
+.wt/
+.agents/.runtime/
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.venv-*/
+.pytest_cache/
+.ruff_cache/
+dist/
+# Data and results
+data/
+outputs/
+.env*
