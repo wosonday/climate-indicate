@@ -160,7 +160,7 @@ def test_one_csv_for_all_stations_gives_the_same_tables(
     results: tuple[Path, Path], tmp_path: Path
 ) -> None:
     flow = _create_weather()["q"].to_pandas()
-    flow.index = flow.index.strftime("%Y%m%d")
+    flow.index = pd.DatetimeIndex(flow.index).strftime("%Y%m%d")
     flow.to_csv(tmp_path / "flow.csv", index_label="date", na_rep="NA")
     ids = [i for i, names in INDEX_VARIABLES.items() if names == ("q",)]
     payload = {
