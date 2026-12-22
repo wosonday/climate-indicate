@@ -286,6 +286,10 @@ def test_align_exact_checks_curvilinear_grid() -> None:
     align_exact(first, first.transpose("x", "time", "y"))
     with pytest.raises(ValueError, match="lat"):
         align_exact(first, first.assign_coords(lat=lat + 10))
+    renamed = first.rename(lat="latitude")
+    align_exact(first, renamed)
+    with pytest.raises(ValueError, match="lat"):
+        align_exact(first, renamed.assign_coords(latitude=lat[:, ::-1]))
     with pytest.raises(ValueError, match="dimensions"):
         align_exact(first, daily([1.0, 2.0]))
 

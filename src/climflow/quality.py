@@ -210,6 +210,18 @@ def check_precipitation_units(pr: xr.DataArray) -> None:
         raise ValueError(f"Expected precipitation units 'mm d-1', got {units!r}")
 
 
+def rename_cell_coordinates(da: xr.DataArray) -> xr.DataArray:
+    """Call auxiliary cell coordinates lat and lon, so that grids can be compared."""
+    aliases = {"latitude": "lat", "longitude": "lon"}
+    return da.rename(
+        {
+            old: new
+            for old, new in aliases.items()
+            if old in da.coords and old not in da.dims and new not in da.coords
+        }
+    )
+
+
 def align_exact(
     first: xr.DataArray, second: xr.DataArray
 ) -> tuple[xr.DataArray, xr.DataArray]:
@@ -218,8 +230,10 @@ def align_exact(
         raise ValueError(
             f"Expected matching dimensions, got {first.dims} and {second.dims}"
         )
-    first, second = xr.align(first, second, join="exact")
-    for name in ("lat", "lon", "latitude", "longitude"):
+    first, second = xr.align(
+        rename_cell_coordinates(first), rename_cell_coordinates(second), join="exact"
+    )
+    for name in ("lat", "lon"):
         if name not in first.coords or name not in second.coords:
             continue
         left, right = first[name], second[name]

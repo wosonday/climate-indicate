@@ -109,7 +109,7 @@ def _calculate_block_threshold(
 ) -> np.ndarray:
     """Return each day's percentile threshold for in-memory cells, time last."""
     dims = [f"cell_{axis}" for axis in range(values.ndim - 1)] + ["time"]
-    da = xr.DataArray(values, dims=dims, coords={"time": time})
+    da = xr.DataArray(values.astype(float), dims=dims, coords={"time": time})
     start, end = reference_period
     reference = da.sel(time=slice(f"{start:04d}", f"{end:04d}"))
     threshold = percentile_doy(reference, window=5, per=percentile).squeeze(

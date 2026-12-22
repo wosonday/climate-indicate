@@ -69,7 +69,7 @@ input:
 
 Lưu ý cấu hình:
 - `year_start_month`: tháng bắt đầu năm tính toán (từ `1` đến `12`, mặc định `1`), dùng cho năm thủy văn.
-- `reference_period`: bắt buộc khi có chỉ số `spi` (không có giá trị mặc định), phải dài tối thiểu 30 năm. Khi được khai báo (kể cả khi chỉ tính `rx5day`), dữ liệu đầu vào phải phủ đầy đủ từ ngày đầu tiên đến ngày cuối cùng của `reference_period`.
+- `reference_period`: bắt buộc khi có chỉ số `spi`, `tx90p` hoặc `tn10p` (không có giá trị mặc định), phải dài tối thiểu 30 năm. Khi được khai báo (kể cả khi chỉ tính `rx5day`), dữ liệu đầu vào phải phủ đầy đủ từ ngày đầu tiên đến ngày cuối cùng của `reference_period`.
 - `scales` cho `spi`: chấp nhận các thang `1`, `3`, `6`, `12` tháng.
 
 ## Các chỉ số
