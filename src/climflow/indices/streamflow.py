@@ -16,7 +16,7 @@ from climflow.quality import (
 MAX_MISSING_DAYS_PER_YEAR = 15
 MIN_VALID_SHARE = 0.8
 BLOCK_DAYS = 5
-TURNING_FACTOR = 0.9 * (1 - 1e-9)  # the margin keeps ties in spite of rounding
+TURNING_FACTOR = 0.9 * (1 - 1e-6)  # the margin keeps ties in float32 data too
 MAX_UNDEFINED_PERCENT = 10
 
 

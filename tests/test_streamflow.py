@@ -228,10 +228,11 @@ def test_bfi_accepts_exactly_ten_percent_undefined() -> None:
     assert result.bfi.isnull().item()
 
 
-def test_scaling_the_flow_does_not_change_bfi() -> None:
-    q = _series(np.tile(np.repeat([11.7, 13.0], 5), 73))
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_scaling_the_flow_does_not_change_bfi(dtype: str) -> None:
+    q = _series(np.tile(np.repeat([11.7, 13.0], 5), 73)).astype(dtype)
     first, second = calculate_bfi(q), calculate_bfi((10 * q).assign_attrs(q.attrs))
-    xr.testing.assert_allclose(first, second)
+    np.testing.assert_allclose(first.bfi, second.bfi, rtol=1e-6)
     np.testing.assert_array_equal(first.bfi_undefined_days, second.bfi_undefined_days)
 
 
