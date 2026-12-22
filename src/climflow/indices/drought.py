@@ -12,6 +12,7 @@ from climflow.quality import (
     check_daily_axis,
     check_precipitation_units,
     check_reference_coverage,
+    validate_rain_values,
 )
 
 
@@ -25,6 +26,7 @@ def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     """Return rainfall in mm for complete calendar months and NaN otherwise."""
     check_daily_axis(pr)
     check_precipitation_units(pr)
+    pr = validate_rain_values(pr)
     totals, _ = _calculate_monthly_rainfall(pr)
     return totals
 
@@ -65,6 +67,7 @@ def calculate_spi(
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
     check_daily_axis(pr)
     check_precipitation_units(pr)
+    pr = validate_rain_values(pr)
     check_reference_coverage(pr, reference_period)
     start, end = reference_period
     months = pr.time.dt.year * 12 + pr.time.dt.month

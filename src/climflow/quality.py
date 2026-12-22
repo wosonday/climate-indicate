@@ -82,11 +82,32 @@ def standardize_precipitation(
     return pr.clip(min=0).rename("pr").assign_attrs(units="mm d-1")
 
 
+def _validate_rain_block(values: np.ndarray) -> np.ndarray:
+    if np.isinf(values).any():
+        raise ValueError("Found infinite precipitation")
+    if (values < -0.01).any():
+        raise ValueError("Found negative precipitation below -0.01 mm d-1")
+    return np.clip(values, 0, None)
+
+
+def validate_rain_values(pr: xr.DataArray) -> xr.DataArray:
+    """Apply the value rules block by block; lazy input raises when computed."""
+    return xr.apply_ufunc(
+        _validate_rain_block,
+        pr,
+        dask="parallelized",
+        output_dtypes=[pr.dtype],
+        keep_attrs=True,
+    )
+
+
 def check_daily_axis(pr: xr.DataArray) -> None:
     """Require consecutive daily timestamps in the source calendar."""
     dates = pr.indexes.get("time")
-    if not isinstance(dates, (pd.DatetimeIndex, xr.CFTimeIndex)) or not np.all(
-        (dates[1:] - dates[:-1]) == timedelta(days=1)
+    if (
+        not isinstance(dates, (pd.DatetimeIndex, xr.CFTimeIndex))
+        or dates.empty
+        or not np.all((dates[1:] - dates[:-1]) == timedelta(days=1))
     ):
         raise ValueError("Expected a continuous daily time axis")
 
