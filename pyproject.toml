@@ -44,7 +44,7 @@ select = [
     "F", "E", "W", "I", "N", "UP", "B", "SIM", "RET", "PIE", "C4", "BLE", "TRY", "PT", "ERA", "PGH",
     "RUF100", "PLC2401", "PLC2403", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915",
 ]
-ignore = ["E501", "TRY003"]
+ignore = ["E501", "TRY003", "TRY004"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
