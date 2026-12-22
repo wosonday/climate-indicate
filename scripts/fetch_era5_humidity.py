@@ -6,8 +6,8 @@
 
 Usage: uv run --script scripts/fetch_era5_humidity.py GRID.nc GRID_VARIABLE OUTPUT_FOLDER 1980 2014
 
-GRID.nc is a 0.1 degree lat/lon grid; only 1 degree tiles where GRID_VARIABLE
-has data are requested. Needs a CDS key in ~/.cdsapirc and the accepted licence
+GRID.nc is a 0.1 degree lat/lon grid. Only the parts of 1 degree tiles where
+GRID_VARIABLE has data are requested. Needs a CDS key in ~/.cdsapirc and the accepted licence
 of "reanalysis-era5-land-timeseries". ECMWF asks for sequential requests, so do
 not run two copies. Finished tiles are kept: run it again to resume.
 """
@@ -15,7 +15,9 @@ not run two copies. Finished tiles are kept: run it again to resume.
 import argparse
 import tempfile
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import xarray as xr
@@ -23,7 +25,26 @@ import xarray as xr
 DATASET = "reanalysis-era5-land-timeseries"
 UTC_OFFSET_HOURS = 7
 UNITS = {"tas": "degC", "hurs": "%", "vpd": "kPa", "heat_index": "degC"}
-Tile = tuple[int, int]
+MAX_HUMIDITY = 105
+HIGHEST = "highest_hourly_hurs"
+SOURCE = (
+    f"ERA5-Land hourly time series ({DATASET}), Copernicus Climate Data Store, "
+    "doi:10.24381/ee82e357, CC-BY 4.0"
+)
+NOTE = (
+    "Local days, UTC+7. tas, hurs and vpd are means of hourly values; hurs and vpd are "
+    "calculated from 2 m temperature and dewpoint. heat_index is the daily maximum of "
+    "the hourly Heat Index."
+)
+
+
+class Tile(NamedTuple):
+    """First and last cell of a tile, in tenths of a degree to avoid rounding trouble."""
+
+    south: int
+    north: int
+    west: int
+    east: int
 
 
 def calculate_vapour_pressure(kelvin: xr.DataArray) -> xr.DataArray:
@@ -59,7 +80,9 @@ def aggregate_to_days(hourly: xr.Dataset, first_year: int, last_year: int) -> xr
     actual = calculate_vapour_pressure(local.d2m)
     saturated = calculate_vapour_pressure(local.t2m)
     tas = local.t2m - 273.15
-    hurs = (100 * actual / saturated).clip(max=100)
+    hurs = 100 * actual / saturated
+    highest = float(hurs.max())
+    hurs = hurs.clip(max=100)
     means = xr.Dataset(
         {"tas": tas, "hurs": hurs, "vpd": (saturated - actual).clip(min=0)}
     )
@@ -69,34 +92,55 @@ def aggregate_to_days(hourly: xr.Dataset, first_year: int, last_year: int) -> xr
     days = days.assign_coords(time=expected[::24].astype("datetime64[ns]"))
     for name, units in UNITS.items():
         days[name].attrs["units"] = units
+    # merge_tiles stops on this value, so that one bad tile does not end a download.
+    days.attrs[HIGHEST] = highest
     return days.astype("float32")
 
 
+def get_tenths(coordinate: xr.DataArray) -> np.ndarray:
+    """Convert degrees to whole tenths and reject cells between ERA5-Land cells."""
+    tenths = np.rint(coordinate.values * 10).astype(int)
+    if np.abs(coordinate.values * 10 - tenths).max() > 0.01:
+        raise ValueError(f"{coordinate.name} is not on the 0.1 degree ERA5-Land grid")
+    if np.unique(tenths).size != tenths.size:
+        raise ValueError(f"{coordinate.name} has duplicate cells")
+    return tenths
+
+
+def find_cells_with_data(values: xr.DataArray) -> xr.DataArray:
+    """Mark cells with at least one value, reading a few years at a time."""
+    found = xr.zeros_like(values.isel(time=0, drop=True), dtype=bool).load()
+    for start in range(0, values.sizes["time"], 1000):
+        found |= values.isel(time=slice(start, start + 1000)).notnull().any("time")
+    return found.transpose("lat", "lon")
+
+
 def find_tiles(cells: xr.DataArray) -> list[Tile]:
-    """List the south-west corners of the 1 degree tiles that hold data."""
-    points = cells.where(cells.notnull()).stack(cell=("lat", "lon")).dropna("cell")
-    # Tenths of a degree avoid rounding trouble at tile edges.
-    corners = zip(
-        np.rint(points.lat.values * 10).astype(int) // 10,
-        np.rint(points.lon.values * 10).astype(int) // 10,
-        strict=True,
-    )
-    return sorted({(int(lat), int(lon)) for lat, lon in corners})
+    """List the smallest boxes that hold the marked cells of each 1 degree square."""
+    rows, columns = np.nonzero(cells.transpose("lat", "lon").values)
+    lat, lon = get_tenths(cells.lat)[rows], get_tenths(cells.lon)[columns]
+    tiles = []
+    for corner in sorted(set(zip(lat // 10, lon // 10, strict=True))):
+        inside = (lat // 10 == corner[0]) & (lon // 10 == corner[1])
+        box_lat, box_lon = lat[inside], lon[inside]
+        limits = box_lat.min(), box_lat.max(), box_lon.min(), box_lon.max()
+        tiles.append(Tile(*map(int, limits)))
+    return tiles
 
 
 def build_request(tile: Tile, first_year: int, last_year: int) -> dict[str, object]:
-    south, west = tile
+    # Half a cell of margin: exact edges lose a row and a column.
+    area = [tile.north + 0.5, tile.west - 0.5, tile.south - 0.5, tile.east + 0.5]
     return {
         "variable": ["2m_temperature", "2m_dewpoint_temperature"],
-        # Half a cell of margin: exact edges lose a row and a column.
-        "area": [south + 0.95, west - 0.05, south - 0.05, west + 0.95],
+        "area": [round(tenths / 10, 2) for tenths in area],
         "date": [f"{first_year - 1}-12-31/{last_year}-12-31"],
         "data_format": "netcdf",
     }
 
 
-def open_archive(archive: Path, folder: Path) -> xr.Dataset:
-    """Open the one NetCDF file in a CDS archive and check that it is a full tile."""
+def open_archive(archive: Path, folder: Path, tile: Tile) -> xr.Dataset:
+    """Open the one NetCDF file in a CDS archive and check that no cell is missing."""
     with zipfile.ZipFile(archive) as content:
         names = content.namelist()
         if len(names) != 1:
@@ -106,8 +150,14 @@ def open_archive(archive: Path, folder: Path) -> xr.Dataset:
     data = xr.open_dataset(path, engine="h5netcdf").rename(
         valid_time="time", latitude="lat", longitude="lon"
     )
-    if (data.sizes["lat"], data.sizes["lon"]) != (10, 10):
-        raise ValueError(f"expected 10 x 10 cells, found {dict(data.sizes)}")
+    data = data.sortby(["lat", "lon"])
+    expected = {
+        "lat": range(tile.south, tile.north + 1),
+        "lon": range(tile.west, tile.east + 1),
+    }
+    for name, tenths in expected.items():
+        if get_tenths(data[name]).tolist() != list(tenths):
+            raise ValueError(f"{name} differs from the requested cells of {tile}")
     return data
 
 
@@ -120,7 +170,7 @@ def fetch_tile(tile: Tile, years: tuple[int, int], target: Path) -> None:
         cdsapi.Client(quiet=True, progress=False).retrieve(
             DATASET, build_request(tile, *years), str(archive)
         )
-        with open_archive(archive, folder) as hourly:
+        with open_archive(archive, folder, tile) as hourly:
             days = aggregate_to_days(hourly.load(), *years)
     partial = target.with_suffix(".part")
     encoding = {name: {"zlib": True, "complevel": 4} for name in days.data_vars}
@@ -129,44 +179,37 @@ def fetch_tile(tile: Tile, years: tuple[int, int], target: Path) -> None:
 
 
 def merge_tiles(paths: list[Path], cells: xr.DataArray, target: Path) -> None:
-    """Put the tiles on the given grid, keeping only cells where it has data."""
-    grid = cells.notnull()
-    index = {name: np.rint(grid[name].values * 10).astype(int) for name in ("lat", "lon")}
-    merged: dict[str, tuple[tuple[str, ...], np.ndarray, dict[str, str]]] = {}
-    time = None
-    for path in paths:
-        with xr.open_dataset(path, engine="h5netcdf") as tile:
-            time = tile.time.values
-            tenths = {k: np.rint(tile[k].values * 10).astype(int) for k in index}
-            keep = {k: np.isin(tenths[k], index[k]) for k in index}
-            rows, columns = (
-                [int(np.flatnonzero(index[k] == t)[0]) for t in tenths[k][keep[k]]]
-                for k in ("lat", "lon")
-            )
-            for name in UNITS:
-                if name not in merged:
-                    values = np.full((time.size, *grid.shape), np.nan, "float32")
-                    merged[name] = (("time", "lat", "lon"), values, tile[name].attrs)
-                values = tile[name].transpose("time", "lat", "lon").values
-                merged[name][1][:, np.array(rows)[:, None], columns] = values[
-                    :, keep["lat"]
-                ][:, :, keep["lon"]]
-    data = xr.Dataset(merged, coords={"time": time, "lat": grid.lat, "lon": grid.lon})
-    data = data.where(grid)
-    data.attrs = {
-        "source": f"ERA5-Land hourly time series ({DATASET}), Copernicus Climate Data "
-        "Store, doi:10.24381/ee82e357, CC-BY 4.0",
-        "note": "Means of hourly values over local days, UTC+7. hurs and vpd are "
-        "calculated from 2 m temperature and dewpoint. heat_index is the daily "
-        "maximum of the hourly Heat Index.",
-    }
-    chunks = tuple(map(min, zip((366, 41, 41), data.tas.shape, strict=True)))
-    encoding = {
-        name: {"zlib": True, "complevel": 4, "chunksizes": chunks}
-        for name in data.data_vars
-    }
+    """Put the tiles on the given grid, keeping only the marked cells."""
+    index = {name: get_tenths(cells[name]).tolist() for name in ("lat", "lon")}
     partial = target.with_suffix(".part")
-    data.to_netcdf(partial, engine="h5netcdf", encoding=encoding)
+    partial.unlink(missing_ok=True)
+    with ExitStack() as files:
+        tiles = [
+            files.enter_context(xr.open_dataset(path, engine="h5netcdf"))
+            for path in paths
+        ]
+        for path, tile in zip(paths, tiles, strict=True):
+            if not tile.time.equals(tiles[0].time):
+                raise ValueError(f"{path.name}: days differ from the first tile")
+            if tile.attrs[HIGHEST] > MAX_HUMIDITY:
+                raise ValueError(f"{path.name}: hourly humidity above {MAX_HUMIDITY}%")
+        # One variable at a time: the whole grid is large.
+        for name, units in UNITS.items():
+            values = np.full((tiles[0].sizes["time"], *cells.shape), np.nan, "float32")
+            for tile in tiles:
+                rows = [index["lat"].index(tenth) for tenth in get_tenths(tile.lat)]
+                columns = [index["lon"].index(tenth) for tenth in get_tenths(tile.lon)]
+                part = tile[name].transpose("time", "lat", "lon").values
+                values[:, np.array(rows)[:, None], columns] = part
+            values[:, ~cells.values] = np.nan
+            data = xr.Dataset(
+                {name: (("time", "lat", "lon"), values, {"units": units})},
+                coords={"time": tiles[0].time, "lat": cells.lat, "lon": cells.lon},
+                attrs={"source": SOURCE, "note": NOTE},
+            )
+            chunks = tuple(map(min, zip((366, 41, 41), values.shape, strict=True)))
+            encoding = {name: {"zlib": True, "complevel": 4, "chunksizes": chunks}}
+            data.to_netcdf(partial, mode="a", engine="h5netcdf", encoding=encoding)
     partial.replace(target)
 
 
@@ -180,13 +223,13 @@ def main() -> None:
     args = parser.parse_args()
     years = (args.first_year, args.last_year)
     with xr.open_dataset(args.grid, engine="h5netcdf") as data:
-        cells = data[args.variable].isel(time=0, drop=True).transpose("lat", "lon").load()
+        cells = find_cells_with_data(data[args.variable])
     folder = args.output / f"tiles_{years[0]}_{years[1]}"
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     tiles = find_tiles(cells)
     for number, tile in enumerate(tiles, 1):
-        path = folder / f"lat{tile[0]:+03d}_lon{tile[1]:+04d}.nc"
+        path = folder / f"lat{tile.south}-{tile.north}_lon{tile.west}-{tile.east}.nc"
         if not path.exists():
             fetch_tile(tile, years, path)
         paths.append(path)

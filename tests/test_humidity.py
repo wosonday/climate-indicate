@@ -320,7 +320,7 @@ def test_hourly_values_are_added_beside_the_daily_result() -> None:
     hurs = _constant_array(70, time, "hurs", "%")
     vpd = _constant_array(2.5, time, "vpd_hourly", "kPa")
     vpd[:4] = np.nan  # too many missing days, in the hourly result only
-    heat = _constant_array(40, time, "heat_index_hourly", "degC")
+    heat = _constant_array(40, time, "heat_index_hourly", "degC").chunk(time=100)
     heat[10:13] = 45
 
     monthly = calculate_vpd(tas, hurs, vpd)
@@ -331,7 +331,7 @@ def test_hourly_values_are_added_beside_the_daily_result() -> None:
     assert monthly.vpd_hourly_missing_days[0] == 4
     np.testing.assert_allclose(monthly.vpd_hourly[1:], 2.5)
 
-    yearly = calculate_heat_index(tas, hurs, heat_index_hourly=heat)
+    yearly = calculate_heat_index(tas, hurs, heat_index_hourly=heat).load()
     main = calculate_heat_index(tas, hurs)
     xr.testing.assert_identical(yearly[list(main.data_vars)], main)
     assert yearly.heat_index_hourly_max.item() == 45

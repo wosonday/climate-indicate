@@ -51,34 +51,72 @@ def test_missing_hour_makes_the_day_missing_and_gaps_stop() -> None:
         era5.aggregate_to_days(data.drop_isel(time=100), 2001, 2001)
 
 
-def test_tiles_are_placed_on_the_grid(tmp_path: Path) -> None:
+def create_grid() -> xr.DataArray:
     lat, lon = np.arange(8, 10, 0.1), np.arange(100, 102, 0.1)
     cells = xr.DataArray(
-        np.full((20, 20), np.nan), dims=("lat", "lon"), coords={"lat": lat, "lon": lon}
+        np.zeros((20, 20), bool), dims=("lat", "lon"), coords={"lat": lat, "lon": lon}
     )
-    cells[9, 10] = cells[10, 19] = 1.0  # 8.9 N 101.0 E and 9.0 N 101.9 E
+    cells[9, 10] = cells[10, 17] = cells[12, 19] = True
+    return cells
+
+
+def write_tile(path: Path, tile: tuple[int, ...], highest: float = 99.0) -> None:
+    south, north, west, east = tile
+    lat, lon = np.arange(south, north + 1) / 10, np.arange(west, east + 1) / 10
+    values = (lat[:, None] * 1000 + lon)[None].astype("float32")
+    xr.Dataset(
+        dict.fromkeys(era5.UNITS, (("time", "lat", "lon"), values)),
+        coords={"time": [np.datetime64("2001-01-01", "ns")], "lat": lat, "lon": lon},
+        attrs={era5.HIGHEST: highest},
+    ).to_netcdf(path, engine="h5netcdf")
+
+
+def test_tiles_are_placed_on_the_grid(tmp_path: Path) -> None:
+    cells = create_grid()
     tiles = era5.find_tiles(cells)
-    assert tiles == [(8, 101), (9, 101)]
-    paths = []
-    for south, west in tiles:
-        rows, columns = south + np.arange(10) / 10, west + np.arange(10) / 10
-        values = (rows[:, None] * 1000 + columns)[None].astype("float32")
-        path = tmp_path / f"{south}.nc"
-        xr.Dataset(
-            dict.fromkeys(era5.UNITS, (("time", "lat", "lon"), values)),
-            coords={
-                "time": [np.datetime64("2001-01-01", "ns")],
-                "lat": rows,
-                "lon": columns,
-            },
-        ).to_netcdf(path, engine="h5netcdf")
-        paths.append(path)
+    assert tiles == [(89, 89, 1010, 1010), (90, 92, 1017, 1019)]
+    assert era5.build_request(tiles[1], 1980, 2014)["area"] == [
+        9.25,
+        101.65,
+        8.95,
+        101.95,
+    ]
+    paths = [tmp_path / f"{number}.nc" for number in range(2)]
+    for path, tile in zip(paths, tiles, strict=True):
+        write_tile(path, tile)
     target = tmp_path / "merged.nc"
     era5.merge_tiles(paths, cells, target)
     with xr.open_dataset(target, engine="h5netcdf") as merged:
-        assert merged.tas.count() == 2
-        assert merged.tas[0, 9, 10].item() == pytest.approx(9001, abs=0.01)
-        assert merged.tas[0, 10, 19].item() == pytest.approx(9101.9, abs=0.01)
+        assert set(merged.data_vars) == set(era5.UNITS)
+        np.testing.assert_array_equal(merged.hurs[0].notnull(), cells)
+        assert merged.hurs[0, 9, 10].item() == pytest.approx(9001, abs=0.01)
+        assert merged.hurs[0, 12, 19].item() == pytest.approx(9301.9, abs=0.01)
+        np.testing.assert_array_equal(merged.lat, cells.lat)
+
+
+def test_impossible_hourly_humidity_stops_the_merge(tmp_path: Path) -> None:
+    days = era5.aggregate_to_days(
+        hourly(np.full(SIZE, 303.15), np.full(SIZE, 305.15)), 2001, 2001
+    )
+    assert days.attrs[era5.HIGHEST] == pytest.approx(112.1, abs=0.1)
+    path = tmp_path / "tile.nc"
+    write_tile(path, (89, 89, 1010, 1010), highest=112.1)
+    with pytest.raises(ValueError, match="above 105%"):
+        era5.merge_tiles([path], create_grid(), tmp_path / "merged.nc")
+    assert not (tmp_path / "merged.nc").exists()
+
+
+def test_shifted_grid_is_rejected() -> None:
+    cells = create_grid()
+    with pytest.raises(ValueError, match="lon is not on the 0.1 degree"):
+        era5.find_tiles(cells.assign_coords(lon=cells.lon + 0.04))
+
+
+def test_cell_missing_on_the_first_day_is_kept() -> None:
+    values = xr.DataArray(
+        [[[np.nan, np.nan]], [[1.0, np.nan]]], dims=("time", "lat", "lon")
+    )
+    assert era5.find_cells_with_data(values).values.tolist() == [[True, False]]
 
 
 def test_heat_index_is_the_hottest_hour() -> None:
