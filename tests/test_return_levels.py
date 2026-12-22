@@ -87,6 +87,12 @@ def test_nearly_equal_float32_years() -> None:
     np.testing.assert_allclose(result.aep_q_max, 40, atol=1e-4)
 
 
+def test_years_that_differ_by_rounding() -> None:
+    values = np.array([10.0] * 19 + [10.000000000000002])
+    result = calculate_aep(_create_years(values), [5, 10])
+    np.testing.assert_allclose(result.aep_q_max, 10)
+
+
 def test_equal_years_give_their_value() -> None:
     result = calculate_aep(_create_years(np.full(30, 7.0)), [1, 50])
     assert result.aep_q_max.values.tolist() == [7, 7]

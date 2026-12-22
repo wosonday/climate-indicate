@@ -18,7 +18,8 @@ from climflow.quality import (
     validate_rain_values,
 )
 
-WET_DAY = 1.0  # mm, ETCCDI
+# 1 mm (ETCCDI). The margin keeps days equal to a threshold in float32 data.
+WET_DAY = 1.0 * (1 - THRESHOLD_MARGIN)
 
 
 def _prepare_rain(pr: xr.DataArray) -> xr.DataArray:
@@ -36,7 +37,7 @@ def calculate_rx_nday(
     """
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
-    total = pr.rolling(time=days).sum() if days > 1 else pr
+    total = pr if days == 1 else pr.rolling(time=days).sum()
     highest = total.resample(time=freq).max()
     return build_yearly_result(
         {f"rx{days}day": (highest, "mm")}, count_missing_days(pr, freq)
@@ -66,7 +67,10 @@ def calculate_rain_days(
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     counts = {
-        f"r{threshold:.15g}mm": ((pr >= threshold).resample(time=freq).sum(), "d")
+        f"r{threshold:.15g}mm": (
+            (pr >= threshold * (1 - THRESHOLD_MARGIN)).resample(time=freq).sum(),
+            "d",
+        )
         for threshold in thresholds
     }
     missing = count_missing_days(pr, freq)

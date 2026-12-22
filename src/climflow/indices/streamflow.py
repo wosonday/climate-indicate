@@ -56,7 +56,7 @@ def calculate_q_mean(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
 
 def _calculate_window_means(q: xr.DataArray, days: int) -> xr.DataArray:
     """Average the flow over windows of full days, placed at their last day."""
-    return q.rolling(time=days).mean() if days > 1 else q
+    return q if days == 1 else q.rolling(time=days).mean()
 
 
 def calculate_q_highest(

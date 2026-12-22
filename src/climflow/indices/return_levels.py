@@ -48,9 +48,11 @@ def _calculate_levels(
     if np.ptp(values) == 0:
         return np.full(len(percent), values[0])
     sign = -1 if is_lowest else 1
-    location, scale, shape = fit_gev(sign * values)
+    # Centred values keep small differences between years.
+    centre = np.median(values)
+    location, scale, shape = fit_gev(sign * (values - centre))
     levels = genextreme.isf(np.array(percent) / 100, shape, location, scale)
-    return sign * levels
+    return centre + sign * levels
 
 
 def calculate_aep(

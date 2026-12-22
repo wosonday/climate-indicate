@@ -202,6 +202,24 @@ def test_rain_amounts_match_pandas() -> None:
         )
 
 
+@pytest.mark.parametrize("value", [1.0, 10.2])
+def test_rain_equal_to_the_threshold_counts_in_float32(value: float) -> None:
+    rain = _create(np.full(365, value), "mm d-1").astype("float32", keep_attrs=True)
+    result = precipitation.calculate_rain_days(rain, [value])
+    assert result[f"r{value:g}mm"].item() == 365
+    flux = (rain / 86_400).astype("float32") * np.float32(86_400)
+    flux.attrs["units"] = "mm d-1"
+    assert precipitation.calculate_cwd(flux).cwd.item() == 365
+
+
+@pytest.mark.parametrize("days", [0, -3])
+def test_window_of_no_days_is_rejected(days: int) -> None:
+    with pytest.raises(ValueError, match="window"):
+        precipitation.calculate_rx_nday(_create_rain(), days=days)
+    with pytest.raises(ValueError, match="window"):
+        streamflow.calculate_q_highest(_create_flow(), days=days)
+
+
 def test_heavy_rain_by_hand() -> None:
     rain = _create_rain()
     result = precipitation.calculate_heavy_rain(rain, REFERENCE, percentile=95)
