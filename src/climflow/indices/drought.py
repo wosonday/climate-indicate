@@ -7,7 +7,11 @@ import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 
-from climflow.quality import calculate_valid_fraction, check_precipitation_units
+from climflow.quality import (
+    calculate_valid_fraction,
+    check_precipitation_units,
+    check_reference_coverage,
+)
 
 
 def _calculate_monthly_rainfall(pr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
@@ -56,10 +60,11 @@ def calculate_spi(
 ) -> xr.Dataset:
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
     check_precipitation_units(pr)
+    check_reference_coverage(pr, reference_period)
     start, end = reference_period
     months = pr.time.dt.year * 12 + pr.time.dt.month
     required = np.arange(start * 12 + 1, (end + 1) * 12 + 1)
-    if start > end or not np.isin(required, months.values).all():
+    if not np.isin(required, months.values).all():
         raise ValueError(f"Data must cover every month of {start}-{end}")
 
     totals, fraction = _calculate_monthly_rainfall(pr)

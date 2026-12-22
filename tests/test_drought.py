@@ -71,6 +71,17 @@ def test_partly_covered_reference_raises(pr: xr.DataArray) -> None:
         calculate_spi(pr.sel(time=slice("1981-03", None)), [1], REFERENCE)
 
 
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [("1981-01-15", "2010-12-15"), ("1981-01-02", "2010-12-31")],
+)
+def test_spi_rejects_partial_reference_months(
+    pr: xr.DataArray, start: str, end: str
+) -> None:
+    with pytest.raises(ValueError, match="1981.*2010"):
+        calculate_spi(pr.sel(time=slice(start, end)), [1], REFERENCE)
+
+
 def test_always_dry_month_is_nan(pr: xr.DataArray) -> None:
     dry = pr.where(pr.time.dt.month != 1, 0)
     spi = calculate_spi(dry, [1], REFERENCE).spi_1
