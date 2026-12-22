@@ -10,7 +10,11 @@ from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 from dask.callbacks import Callback
 
-from climflow.indices.drought import calculate_monthly_total, calculate_spi
+from climflow.indices.drought import (
+    calculate_monthly_total,
+    calculate_spi,
+    find_unreliable_months,
+)
 
 REFERENCE = (1981, 2010)
 
@@ -93,6 +97,19 @@ def test_spi_rejects_partial_reference_months(
 ) -> None:
     with pytest.raises(ValueError, match="1981.*2010"):
         calculate_spi(pr.sel(time=slice(start, end)), [1], REFERENCE)
+
+
+def test_find_unreliable_months() -> None:
+    totals = np.full((30, 12), 50.0)
+    totals[:6, 0] = np.nan  # 24 of 30 years: kept
+    totals[:7, 1] = np.nan  # 23 of 30 years: rejected
+    totals[:, 2] = 0  # always dry: rejected
+    totals[:, 3] = 0
+    totals[:3, 3] = np.nan  # always dry where valid: rejected
+    totals[1:, 4] = 0  # one wet year: kept
+    totals[:, 5] = np.nan  # no data: rejected
+    unreliable = find_unreliable_months(totals)
+    assert np.flatnonzero(unreliable).tolist() == [1, 2, 3, 5]
 
 
 def test_always_dry_month_is_nan(pr: xr.DataArray) -> None:

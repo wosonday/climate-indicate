@@ -7,6 +7,7 @@ from climflow.quality import (
     calculate_valid_fraction,
     check_daily_axis,
     check_precipitation_units,
+    validate_rain_values,
 )
 
 
@@ -18,6 +19,7 @@ def calculate_rx5day(pr: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     """
     check_daily_axis(pr)
     check_precipitation_units(pr)
+    pr = validate_rain_values(pr)
     if not 1 <= year_start_month <= 12:
         raise ValueError(
             f"year_start_month must be between 1 and 12, got {year_start_month}"

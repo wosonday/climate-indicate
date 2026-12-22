@@ -12,6 +12,7 @@ from climflow.quality import (
     check_daily_axis,
     check_precipitation_units,
     check_reference_coverage,
+    validate_rain_values,
 )
 
 
@@ -25,6 +26,7 @@ def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     """Return rainfall in mm for complete calendar months and NaN otherwise."""
     check_daily_axis(pr)
     check_precipitation_units(pr)
+    pr = validate_rain_values(pr)
     totals, _ = _calculate_monthly_rainfall(pr)
     return totals
 
@@ -36,8 +38,9 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
     per calendar month, NaN where the accumulation is incomplete.
     Column 0 is January and column 11 is December.
     """
-    # TODO(human)
-    return np.zeros(12, dtype=bool)
+    too_few_years = np.isfinite(reference_totals).mean(axis=0) < 0.8
+    never_wet = ~(reference_totals > 0).any(axis=0)
+    return too_few_years | never_wet
 
 
 def _standardize_series(
@@ -64,6 +67,7 @@ def calculate_spi(
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
     check_daily_axis(pr)
     check_precipitation_units(pr)
+    pr = validate_rain_values(pr)
     check_reference_coverage(pr, reference_period)
     start, end = reference_period
     months = pr.time.dt.year * 12 + pr.time.dt.month
