@@ -101,6 +101,38 @@ def validate_rain_values(pr: xr.DataArray) -> xr.DataArray:
     )
 
 
+def _validate_range_block(
+    values: np.ndarray, low: float, high: float, label: str
+) -> np.ndarray:
+    if ((values < low) | (values > high)).any():
+        raise ValueError(f"Found {label} outside {low:g} to {high:g}")
+    return values
+
+
+def _validate_range(
+    da: xr.DataArray, low: float, high: float, label: str
+) -> xr.DataArray:
+    return xr.apply_ufunc(
+        _validate_range_block,
+        da,
+        kwargs={"low": low, "high": high, "label": label},
+        dask="parallelized",
+        output_dtypes=[da.dtype],
+        keep_attrs=True,
+    )
+
+
+def validate_temperature_values(da: xr.DataArray) -> xr.DataArray:
+    """Reject temperatures outside -90 to 60 degC; lazy input raises when computed."""
+    return _validate_range(da, -90, 60, "temperature (degC)")
+
+
+def validate_humidity_values(hurs: xr.DataArray) -> xr.DataArray:
+    """Reject humidity outside 0 to 105% and lower 100-105% to 100%."""
+    checked = _validate_range(hurs, 0, 105, "relative humidity (%)")
+    return checked.clip(max=100, keep_attrs=True)
+
+
 def check_daily_axis(pr: xr.DataArray) -> None:
     """Require consecutive daily timestamps in the source calendar."""
     dates = pr.indexes.get("time")
@@ -153,8 +185,8 @@ def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
     return daily.reindex(time=days)
 
 
-def calculate_valid_fraction(da: xr.DataArray, freq: str) -> xr.DataArray:
-    """Count valid days as a fraction of each full calendar month or year."""
+def _count_days(da: xr.DataArray, freq: str) -> tuple[xr.DataArray, xr.DataArray]:
+    """Return valid and calendar days in each full month or year."""
     if freq != "MS" and freq not in YEAR_START_FREQS:
         raise ValueError(f"Expected MS or YS-JAN through YS-DEC, got {freq}")
     valid = da.resample(time=freq).count().fillna(0)
@@ -168,6 +200,27 @@ def calculate_valid_fraction(da: xr.DataArray, freq: str) -> xr.DataArray:
         use_cftime=isinstance(starts, xr.CFTimeIndex),
     )
     expected = xr.DataArray(edges, dims="time").diff("time", label="lower").dt.days
+    return valid, expected
+
+
+def calculate_valid_fraction(da: xr.DataArray, freq: str) -> xr.DataArray:
+    """Count valid days as a fraction of each full calendar month or year."""
+    valid, expected = _count_days(da, freq)
     fraction = valid / expected
     fraction.attrs = {"units": "1"}
     return fraction
+
+
+def count_missing_days(da: xr.DataArray, freq: str) -> xr.DataArray:
+    """Count days without a value, including days outside a partial period."""
+    valid, expected = _count_days(da, freq)
+    missing = expected - valid
+    missing.attrs = {"units": "d"}
+    return missing
+
+
+def check_units(da: xr.DataArray, expected: str) -> None:
+    """Require units already normalized by the reader."""
+    units = da.attrs.get("units")
+    if units != expected:
+        raise ValueError(f"Expected units {expected!r}, got {units!r}")

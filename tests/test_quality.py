@@ -7,8 +7,12 @@ from dask.callbacks import Callback
 from climflow.quality import (
     calculate_valid_fraction,
     check_reference_coverage,
+    check_units,
+    count_missing_days,
     standardize_daily_time,
     standardize_precipitation,
+    validate_humidity_values,
+    validate_temperature_values,
 )
 
 
@@ -193,3 +197,32 @@ def test_valid_fraction_uses_source_calendar_and_year_start() -> None:
     out = calculate_valid_fraction(da, "YS-NOV")
     assert out.values.tolist() == [1.0]
     assert (out.time.dt.year.item(), out.time.dt.month.item()) == (2003, 11)
+
+
+def test_count_missing_days_includes_partial_year() -> None:
+    da = daily([1.0] * 365 + [np.nan] + [1.0] * 9)
+    assert count_missing_days(da, "YS-JAN").values.tolist() == [0, 356]
+    assert count_missing_days(da, "MS").values.tolist() == [0] * 12 + [22]
+
+
+def test_check_units() -> None:
+    check_units(daily([1.0], units="degC"), "degC")
+    with pytest.raises(ValueError, match="degC"):
+        check_units(daily([1.0], units="K"), "degC")
+
+
+@pytest.mark.parametrize("bad", [-91.0, 61.0, 290.0, np.inf])
+@pytest.mark.parametrize("use_dask", [False, True])
+def test_temperature_outside_range_raises(bad: float, use_dask: bool) -> None:
+    da = daily([20.0, bad, np.nan], units="degC")
+    with pytest.raises(ValueError, match="temperature"):
+        validate_temperature_values(da.chunk() if use_dask else da).compute()
+
+
+def test_humidity_range() -> None:
+    out = validate_humidity_values(daily([0.0, 100.0, 104.0, np.nan], units="%"))
+    np.testing.assert_array_equal(out, [0, 100, 100, np.nan])
+    assert out.attrs["units"] == "%"
+    for bad in (-1.0, 106.0):
+        with pytest.raises(ValueError, match="humidity"):
+            validate_humidity_values(daily([bad], units="%"))
