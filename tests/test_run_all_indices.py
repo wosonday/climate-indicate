@@ -30,6 +30,11 @@ OPTIONS: dict[str, dict[str, Any]] = {
     "flow_duration": {"exceedance": [5, 95]},
     "hot_days": {"threshold": 33.0},
     "heat_index": {"threshold": 38.0},
+    "rain_days": {"thresholds": [5, 12.5]},
+    "spi_drought": {"scale": 1},
+    "sri_drought": {"scale": 6},
+    "low_flow": {"exceedance": 90},
+    "aep_q_max": {"percent": [5, 10], "period": [1985, 2010]},
 }
 
 
@@ -110,7 +115,9 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
 def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
     csv_folder, netcdf_folder = results
     table = pd.read_csv(csv_folder / f"{index_id}.csv", dtype={"station": str})
-    axis = "exceedance" if index_id == "flow_duration" else "time"
+    axis = {"flow_duration": "exceedance"}.get(index_id, "time")
+    if index_id.startswith("aep_"):
+        axis = "aep"
     if axis == "time":
         table["time"] = pd.to_datetime(table["time"])
     from_csv = table.set_index([axis, "station"]).to_xarray()
@@ -176,7 +183,7 @@ def test_one_csv_for_all_stations_gives_the_same_tables(
     }
     (tmp_path / "wide.yaml").write_text(yaml.safe_dump(payload), encoding="utf-8")
     run(tmp_path / "wide.yaml")
-    assert len(ids) == 7
+    assert len(ids) == 23
     for index_id in ids:
         first, second = (
             pd.read_csv(folder / f"{index_id}.csv", dtype={"station": str})

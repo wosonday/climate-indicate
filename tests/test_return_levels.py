@@ -1,0 +1,105 @@
+"""Tests for values with a given annual exceedance probability."""
+
+from math import log
+
+import numpy as np
+import pandas as pd
+import pytest
+import xarray as xr
+from scipy.special import gamma
+from scipy.stats import genextreme
+
+from climflow.indices.return_levels import (
+    MIN_YEARS,
+    calculate_aep,
+    calculate_l_moments,
+    fit_gev,
+)
+
+
+def _create_years(values: np.ndarray, units: str = "m3 s-1") -> xr.DataArray:
+    time = pd.date_range("1981-01-01", periods=len(values), freq="YS")
+    return xr.DataArray(
+        values, {"time": time}, "time", name="q_max", attrs={"units": units}
+    )
+
+
+def test_l_moments_by_hand() -> None:
+    # Mean 3; half the mean difference of all pairs is 1; symmetric.
+    assert calculate_l_moments(np.array([5.0, 1, 4, 2, 3])) == pytest.approx((3, 1, 0))
+
+
+@pytest.mark.parametrize("shape", [-0.2, -0.05, 0.05, 0.2])
+def test_fit_returns_the_parameters_of_a_long_sample(shape: float) -> None:
+    probability = (np.arange(1, 20_001) - 0.5) / 20_000
+    sample = genextreme.ppf(probability, shape, 100, 20)
+    location, scale, fitted = fit_gev(sample)
+    assert location == pytest.approx(100, abs=0.2)
+    assert scale == pytest.approx(20, rel=0.01)
+    assert fitted == pytest.approx(shape, abs=0.005)
+
+
+def test_levels_follow_the_published_formula() -> None:
+    values = np.random.default_rng(1).gumbel(500, 150, 41)
+    x = np.sort(values)
+    pairs = np.abs(np.subtract.outer(x, x)).sum() / (41 * 40)
+    n = np.arange(41)
+    b2 = (n * (n - 1) * x).sum() / (41 * 40 * 39)
+    b1 = (n * x).sum() / (41 * 40)
+    skewness = (6 * b2 - 6 * b1 + x.mean()) / (pairs / 2)
+    c = 2 / (3 + skewness) - log(2) / log(3)
+    k = 7.859 * c + 2.9554 * c**2
+    scale = pairs / 2 * k / ((1 - 2**-k) * gamma(1 + k))
+    location = x.mean() - scale * (1 - gamma(1 + k)) / k
+    expected = [location + scale / k * (1 - (-log(1 - p)) ** k) for p in (0.05, 0.1)]
+    result = calculate_aep(_create_years(values), [5, 10])
+    np.testing.assert_allclose(result.aep_q_max, expected)
+    assert result.aep_q_max_years.values.tolist() == [41, 41]
+    assert result.aep.attrs["units"] == "%"
+
+
+def test_lowest_values_mirror_the_highest() -> None:
+    values = np.random.default_rng(2).gumbel(20, 5, 40)
+    high = calculate_aep(_create_years(values, "degC"), [5, 50])
+    low = calculate_aep(_create_years(-values, "degC"), [5, 50], is_lowest=True)
+    np.testing.assert_allclose(low.aep_q_max, -high.aep_q_max)
+    assert low.aep_q_max[0] < low.aep_q_max[1]
+
+
+def test_low_flow_level_is_not_negative() -> None:
+    values = np.array([0.0, 0.1, 0.2, 5, 9] * 6)
+    result = calculate_aep(_create_years(values), [1], is_lowest=True)
+    assert result.aep_q_max.item() == 0
+
+
+def test_too_few_years_give_nan() -> None:
+    values = np.random.default_rng(3).gumbel(500, 150, MIN_YEARS + 1)
+    values[4] = np.nan
+    assert calculate_aep(_create_years(values), [5]).aep_q_max.notnull().all()
+    values[5] = np.nan
+    result = calculate_aep(_create_years(values), [5])
+    assert result.aep_q_max.isnull().all()
+    assert result.aep_q_max_years.item() == MIN_YEARS - 1
+
+
+def test_equal_years_give_their_value() -> None:
+    result = calculate_aep(_create_years(np.full(30, 7.0)), [1, 50])
+    assert result.aep_q_max.values.tolist() == [7, 7]
+
+
+def test_period_limits_the_years() -> None:
+    values = np.random.default_rng(4).gumbel(500, 150, 60)
+    result = calculate_aep(_create_years(values), [5], (1991, 2015))
+    expected = calculate_aep(_create_years(values[10:35]), [5])
+    np.testing.assert_allclose(result.aep_q_max, expected.aep_q_max)
+    assert result.aep_q_max_years.item() == 25
+    with pytest.raises(ValueError, match="1970-2000"):
+        calculate_aep(_create_years(values), [5], (1970, 2000))
+
+
+def test_dask_gives_the_same_levels() -> None:
+    values = np.random.default_rng(5).gumbel(500, 150, (40, 3))
+    yearly = _create_years(values[:, 0]).expand_dims(cell=3, axis=1).copy(data=values)
+    lazy = calculate_aep(yearly.chunk(time=7, cell=2), [5, 10])
+    assert lazy.aep_q_max.chunks is not None
+    xr.testing.assert_allclose(lazy.compute(), calculate_aep(yearly, [5, 10]))

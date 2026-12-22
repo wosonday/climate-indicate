@@ -13,13 +13,13 @@ from dask.callbacks import Callback
 from climflow.indices.drought import calculate_spi, calculate_sri
 from climflow.indices.streamflow import (
     MAX_MISSING_DAYS_PER_YEAR,
-    _gather_time,
     calculate_bfi,
     calculate_flow_duration,
     calculate_q7min,
     calculate_q95,
     calculate_q_max,
     calculate_q_mean,
+    gather_time,
     separate_base_flow,
 )
 
@@ -272,10 +272,10 @@ def test_large_grid_stays_lazy_with_bounded_chunks(
     gathered = []
 
     def record(q: xr.DataArray) -> xr.DataArray:
-        gathered.append(_gather_time(q))
+        gathered.append(gather_time(q))
         return gathered[-1]
 
-    monkeypatch.setattr("climflow.indices.streamflow._gather_time", record)
+    monkeypatch.setattr("climflow.indices.streamflow.gather_time", record)
     with Callback(start=_reject_compute):
         result = calculate(grid)
     assert all(data.chunks is not None for data in result.data_vars.values())

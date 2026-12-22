@@ -1,0 +1,97 @@
+"""Values with a given annual exceedance probability (AEP), from yearly extremes."""
+
+from collections.abc import Sequence
+from math import log
+
+import numpy as np
+import xarray as xr
+from scipy.special import gamma
+from scipy.stats import genextreme
+
+from climflow.indices.common import gather_time
+
+MIN_YEARS = 20
+_GUMBEL_LIMIT = 1e-6
+
+
+def calculate_l_moments(values: np.ndarray) -> tuple[float, float, float]:
+    """Return the mean, L-scale and L-skewness (unbiased; Hosking & Wallis, 1997)."""
+    x = np.sort(values)
+    n = x.size
+    i = np.arange(n)
+    b0 = x.mean()
+    b1 = (i / (n - 1) * x).mean()
+    b2 = (i * (i - 1) / ((n - 1) * (n - 2)) * x).mean()
+    scale = 2 * b1 - b0
+    skewness = (6 * b2 - 6 * b1 + b0) / scale if scale > 0 else 0.0
+    return float(b0), float(scale), float(skewness)
+
+
+def fit_gev(values: np.ndarray) -> tuple[float, float, float]:
+    """Fit a GEV by L-moments: location, scale and shape (Hosking: k > 0 is bounded)."""
+    mean, l_scale, skewness = calculate_l_moments(values)
+    c = 2 / (3 + skewness) - log(2) / log(3)
+    k = 7.8590 * c + 2.9554 * c**2
+    if abs(k) < _GUMBEL_LIMIT:
+        scale = l_scale / log(2)
+        return mean - np.euler_gamma * scale, scale, 0.0
+    scale = l_scale * k / ((1 - 2**-k) * gamma(1 + k))
+    return mean - scale * (1 - gamma(1 + k)) / k, scale, k
+
+
+def _calculate_levels(
+    values: np.ndarray, percent: Sequence[float], *, is_lowest: bool
+) -> np.ndarray:
+    values = values[np.isfinite(values)]
+    if values.size < MIN_YEARS:
+        return np.full(len(percent), np.nan)
+    if np.ptp(values) == 0:
+        return np.full(len(percent), values[0])
+    sign = -1 if is_lowest else 1
+    location, scale, shape = fit_gev(sign * values)
+    levels = genextreme.isf(np.array(percent) / 100, shape, location, scale)
+    return sign * levels
+
+
+def calculate_aep(
+    yearly: xr.DataArray,
+    percent: Sequence[float],
+    period: tuple[int, int] | None = None,
+    *,
+    is_lowest: bool = False,
+) -> xr.Dataset:
+    """Compute the yearly extreme with each annual probability in percent.
+
+    A 5% AEP is exceeded on average once in 20 years. With is_lowest the probability
+    is that of a year at or below the value. The GEV is fitted by L-moments to the
+    years in period, named by the year they start in, or to all years. Fewer than 20
+    valid years give NaN.
+    """
+    if period is not None:
+        start, end = period
+        years = yearly.time.dt.year
+        if start < years.min() or end > years.max():
+            raise ValueError(f"Data must cover the AEP period {start}-{end}")
+        yearly = yearly.sel(time=(years >= start) & (years <= end))
+    yearly = gather_time(yearly)
+    levels = xr.apply_ufunc(
+        _calculate_levels,
+        yearly,
+        kwargs={"percent": percent, "is_lowest": is_lowest},
+        input_core_dims=[["time"]],
+        output_core_dims=[["aep"]],
+        vectorize=True,
+        dask="parallelized",
+        dask_gufunc_kwargs={"output_sizes": {"aep": len(percent)}},
+        output_dtypes=[float],
+    )
+    if yearly.attrs.get("units") != "degC":
+        levels = levels.clip(min=0)  # rain and flow
+    order = ["aep", *(dim for dim in yearly.dims if dim != "time")]
+    levels = levels.assign_coords(aep=("aep", list(percent), {"units": "%"}))
+    levels = levels.transpose(*order).assign_attrs(units=yearly.attrs.get("units"))
+    count = yearly.notnull().sum("time").broadcast_like(levels).transpose(*order)
+    name = f"aep_{yearly.name}"
+    return xr.Dataset(
+        {name: levels, f"{name}_years": count.assign_attrs(units="years")}
+    )

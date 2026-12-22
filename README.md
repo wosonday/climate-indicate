@@ -55,6 +55,8 @@ indices:
   - id: hot_days
     threshold: 35        # degC, default 35
   - id: tx90p
+  - id: aep_rx1day       # yearly highest daily rain by annual probability
+    percent: [5, 10]     # %, optional
 output: {path: results/}
 ```
 
@@ -85,7 +87,7 @@ indices:
 
 Lưu ý cấu hình:
 - `year_start_month`: tháng bắt đầu năm tính toán (từ `1` đến `12`, mặc định `1`), dùng cho năm thủy văn.
-- `reference_period`: bắt buộc khi có chỉ số `spi`, `sri`, `tx90p` hoặc `tn10p` (không có giá trị mặc định), phải dài tối thiểu 30 năm. Khi được khai báo (kể cả khi chỉ tính `rx5day`), dữ liệu đầu vào phải phủ đầy đủ từ ngày đầu tiên đến ngày cuối cùng của `reference_period`.
+- `reference_period`: bắt buộc với các chỉ số ghi "cần `reference_period`" trong bảng dưới (không có giá trị mặc định), phải dài tối thiểu 30 năm. Khi được khai báo (kể cả khi chỉ tính `rx5day`), dữ liệu đầu vào phải phủ đầy đủ từ ngày đầu tiên đến ngày cuối cùng của `reference_period`.
 - `scales` cho `spi` và `sri`: chấp nhận các thang `1`, `3`, `6`, `12` tháng.
 
 ## Các chỉ số
@@ -94,21 +96,64 @@ Lưu ý cấu hình:
 |---|---|---|
 | `rx5day` | `pr` | Mưa 5 ngày lớn nhất năm (mm) |
 | `spi` | `pr` | Chỉ số mưa chuẩn hóa theo tháng; cần `reference_period` |
+| `rx1day`, `rx3day` | `pr` | Mưa 1 ngày, 3 ngày lớn nhất năm (mm) |
+| `prcptot`, `sdii` | `pr` | Tổng mưa năm (mm) và cường độ trung bình (mm/ngày) của các ngày mưa từ 1 mm |
+| `rain_days` | `pr` | Số ngày mưa từ mỗi ngưỡng trong `thresholds` trở lên (mặc định 10, 20, 50, 100 mm) |
+| `cdd`, `cwd` | `pr` | Số ngày liên tiếp dài nhất không mưa (dưới 1 mm) và có mưa |
+| `r95p`, `r99p` | `pr` | Mưa của các ngày vượt phân vị 95, 99 của ngày mưa tham chiếu: tổng (mm), % của mưa năm, số ngày, ngưỡng; cần `reference_period` |
+| `spi_drought` | `pr` | Hạn khí tượng từng năm theo SPI ở `scale` tháng (mặc định 3); cần `reference_period` |
 | `txx` | `tasmax` | Nhiệt độ cao nhất năm (degC) |
+| `txn`, `tnx` | `tasmax`, `tasmin` | `tasmax` thấp nhất và `tasmin` cao nhất năm (degC) |
 | `tnn` | `tasmin` | Nhiệt độ thấp nhất năm (degC) |
 | `dtr` | `tasmin`, `tasmax` | Biên độ nhiệt ngày, trung bình năm (degC) |
 | `hot_days` | `tasmax` | Số ngày `tasmax` từ `threshold` trở lên (mặc định 35 degC) |
 | `tx90p` | `tasmax` | % số ngày nóng hơn phân vị 90 của cùng ngày trong thời kỳ tham chiếu; cần `reference_period` |
 | `tn10p` | `tasmin` | % số đêm lạnh hơn phân vị 10; cần `reference_period` |
+| `tx10p`, `tn90p` | `tasmax`, `tasmin` | % số ngày mát hơn phân vị 10 và % số đêm ấm hơn phân vị 90; cần `reference_period` |
+| `wsdi`, `csdi` | `tasmax`, `tasmin` | Số ngày trong các đợt nóng, đợt lạnh từ 6 ngày trở lên (phân vị 90 và 10); cần `reference_period` |
+| `hot_spell` | `tasmax` | Đợt nóng dài nhất: số ngày liên tiếp từ `threshold` trở lên (mặc định 35 degC) |
+| `cold_days` | `tas` | Số ngày rét và đợt rét dài nhất: trung bình ngày từ `threshold` trở xuống (mặc định 15 degC, rét đậm; đặt 13 cho rét hại) |
+| `tropical_nights` | `tasmin` | Số đêm trên `threshold` (mặc định 20 degC) |
 | `hurs_mean` | `hurs` | Độ ẩm tương đối trung bình tháng (%) |
 | `vpd` | `tas`, `hurs` | Độ hụt áp suất hơi nước trung bình tháng (kPa) |
 | `heat_index` | `tas`, `hurs` | Heat Index cao nhất năm (degC) và số ngày từ `threshold` trở lên (mặc định 41 degC) |
 | `q_mean`, `q_max` | `q` | Lưu lượng trung bình năm và lưu lượng ngày lớn nhất năm (m3/s) |
 | `q7min` | `q` | Lưu lượng trung bình 7 ngày thấp nhất năm (m3/s) |
 | `q95` | `q` | Lưu lượng được vượt qua trong 95% số ngày của năm (m3/s) |
+| `q_min`, `q30min` | `q` | Lưu lượng 1 ngày và 30 ngày thấp nhất năm (m3/s) |
+| `q3max`, `q7max` | `q` | Lưu lượng trung bình 3 ngày, 7 ngày lớn nhất năm (m3/s) |
+| `q5`, `q10`, `q90` | `q` | Lưu lượng được vượt qua trong 5%, 10%, 90% số ngày của năm (m3/s) |
+| `flashiness` | `q` | Chỉ số Richards-Baker: mức thay đổi từ ngày này sang ngày khác so với tổng lượng |
+| `high_flow` | `q` | Lũ: số ngày, số đợt, đợt dài nhất và thể tích vượt ngưỡng (triệu m3). Ngưỡng là lưu lượng bị vượt trong `exceedance` % số ngày tham chiếu (mặc định 5); cần `reference_period` |
+| `low_flow` | `q` | Hạn dòng chảy: các cột như `high_flow`, thể tích là lượng nước thiếu so với ngưỡng (mặc định 95); cần `reference_period` |
+| `sri_drought` | `q` | Hạn dòng chảy từng năm theo SRI, như `spi_drought`; cần `reference_period` |
 | `bfi` | `q` | Tỷ lệ dòng chảy nền trong tổng lượng dòng chảy năm |
 | `flow_duration` | `q` | Đường duy trì lưu lượng của cả chuỗi (m3/s) theo `exceedance` (% thời gian) |
 | `sri` | `q` | Chỉ số dòng chảy chuẩn hóa theo tháng, cùng cách tính với `spi`; cần `reference_period` |
+
+### Trị số theo xác suất năm (AEP)
+
+AEP 5% là trị số có 5% khả năng bị vượt trong một năm bất kỳ, trung bình 20 năm một lần. AEP 10% là 10 năm một lần.
+
+| `id` | Trị số năm được dùng |
+|---|---|
+| `aep_rx1day`, `aep_rx3day`, `aep_rx5day` | Mưa lớn nhất 1, 3, 5 ngày |
+| `aep_txx` | Nhiệt độ cao nhất |
+| `aep_q_max`, `aep_q3max`, `aep_q7max` | Lũ lớn nhất 1, 3, 7 ngày |
+| `aep_tnn` | Nhiệt độ thấp nhất, tính ở phía thấp |
+| `aep_q7min`, `aep_q30min` | Dòng chảy kiệt 7, 30 ngày, tính ở phía thấp: `aep_q7min` 10% là 7Q10 |
+
+- Tùy chọn `percent` (mặc định 1, 2, 5, 10, 20, 50) và `period: [1981, 2000]` (mặc định mọi năm; tên năm là năm bắt đầu).
+- Phân phối GEV khớp bằng L-moments. Cần ít nhất 20 năm hợp lệ, nếu không cho `NaN`; cột `_years` ghi số năm đã dùng.
+- Trị số hiếm hơn nhiều so với độ dài chuỗi (như 1% từ 30 năm) là ngoại suy, sai số lớn.
+- `q5`, `q10` là % số **ngày** trong năm; AEP là % số **năm**. Hai loại này khác nhau.
+
+### Quy tắc thêm cho cực đoan
+
+- Các chỉ số năm mới cho `NaN` khi năm thiếu quá 15 ngày. `rx5day` và `aep_rx5day` vẫn cần năm đủ mọi ngày.
+- `cdd`, `cwd`, `hot_spell` và các cột `_spell` giữ nguyên độ dài khi đợt vắt qua đầu năm. Ngày thiếu làm đứt đợt.
+- Hai đợt lũ được tính riêng khi cách nhau từ 5 ngày trở lên; mỗi đợt thuộc năm nó bắt đầu.
+- `spi_drought` và `sri_drought` gồm số tháng hạn (từ -1 trở xuống), hạn nặng (-1,5), hạn cực đoan (-2), đợt dài nhất, tổng mức thiếu hụt và trị số thấp nhất. Năm có tháng không xác định cho `NaN`.
 
 Quy tắc cho dòng chảy:
 - Lưu lượng âm hoặc trên 400.000 m³/s làm chương trình dừng và báo tên trạm, ngày. Năm thiếu quá 15 ngày cho `NaN`.
@@ -144,7 +189,7 @@ Khi chạy thành công, lệnh trả về mã `0` và in ra đường dẫn t�
 
 Trong thư mục `output.path`:
 
-- **Với đầu vào CSV:** mỗi chỉ số một tệp `<id>.csv` ở dạng bảng dài (`time,station,<các_biến>`; riêng `flow_duration` có cột `exceedance` thay cho `time`). Ngày ghi theo định dạng `YYYY-MM-DD`, giá trị `NaN` được ghi là ô trống, và mã trạm được giữ nguyên dạng văn bản (ví dụ `007`).
+- **Với đầu vào CSV:** mỗi chỉ số một tệp `<id>.csv` ở dạng bảng dài (`time,station,<các_biến>`; riêng `flow_duration` có cột `exceedance`, các `aep_*` có cột `aep` thay cho `time`). Ngày ghi theo định dạng `YYYY-MM-DD`, giá trị `NaN` được ghi là ô trống, và mã trạm được giữ nguyên dạng văn bản (ví dụ `007`).
 - **Với đầu vào NetCDF:** mỗi chỉ số một tệp `<id>.nc`.
 - **`manifest.json`:** ghi lại trạng thái chạy (`status`), cấu hình đã giải quyết đường dẫn, đường dẫn dữ liệu đầu vào, danh sách tệp kết quả, cùng phiên bản của Python, `climflow`, `xclim`, `climate-indices`, `xarray` và `numpy` để tái lập kết quả.
 

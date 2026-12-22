@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -41,13 +42,57 @@ INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
     "bfi": ("q",),
     "flow_duration": ("q",),
     "sri": ("q",),
+    "rx1day": ("pr",),
+    "rx3day": ("pr",),
+    "prcptot": ("pr",),
+    "sdii": ("pr",),
+    "rain_days": ("pr",),
+    "cdd": ("pr",),
+    "cwd": ("pr",),
+    "r95p": ("pr",),
+    "r99p": ("pr",),
+    "spi_drought": ("pr",),
+    "txn": ("tasmax",),
+    "tnx": ("tasmin",),
+    "tx10p": ("tasmax",),
+    "tn90p": ("tasmin",),
+    "wsdi": ("tasmax",),
+    "csdi": ("tasmin",),
+    "hot_spell": ("tasmax",),
+    "cold_days": ("tas",),
+    "tropical_nights": ("tasmin",),
+    "q_min": ("q",),
+    "q30min": ("q",),
+    "q3max": ("q",),
+    "q7max": ("q",),
+    "q5": ("q",),
+    "q10": ("q",),
+    "q90": ("q",),
+    "flashiness": ("q",),
+    "high_flow": ("q",),
+    "low_flow": ("q",),
+    "sri_drought": ("q",),
+    "aep_rx1day": ("pr",),
+    "aep_rx3day": ("pr",),
+    "aep_rx5day": ("pr",),
+    "aep_txx": ("tasmax",),
+    "aep_tnn": ("tasmin",),
+    "aep_q_max": ("q",),
+    "aep_q3max": ("q",),
+    "aep_q7max": ("q",),
+    "aep_q7min": ("q",),
+    "aep_q30min": ("q",),
 }
 
 # Daily values made from hourly data. They add columns next to the main result.
 HOURLY_VARIABLES = {"vpd": "vpd_hourly", "heat_index": "heat_index_hourly"}
 
 
-_NEEDS_REFERENCE = {"spi", "sri", "tx90p", "tn10p"}
+_NEEDS_REFERENCE = {
+    *("spi", "sri", "spi_drought", "sri_drought"),
+    *("tx90p", "tn10p", "tx10p", "tn90p", "wsdi", "csdi"),
+    *("r95p", "r99p", "high_flow", "low_flow"),
+}
 
 
 class VariableConfig(BaseModel):
@@ -131,6 +176,9 @@ class SimpleIndexConfig(BaseModel):
     id: (
         Literal["txx", "tnn", "dtr", "tx90p", "tn10p", "hurs_mean", "vpd"]
         | Literal["q_mean", "q_max", "q7min", "q95", "bfi"]
+        | Literal["rx1day", "rx3day", "prcptot", "sdii", "cdd", "cwd", "r95p", "r99p"]
+        | Literal["txn", "tnx", "tx10p", "tn90p", "wsdi", "csdi"]
+        | Literal["q_min", "q30min", "q3max", "q7max", "q5", "q10", "q90", "flashiness"]
     )
 
 
@@ -152,7 +200,96 @@ class HeatIndexConfig(BaseModel):
     threshold: FiniteFloat = 41.0
 
 
+class HotSpellConfig(BaseModel):
+    """Threshold for the longest hot spell in degC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["hot_spell"]
+    threshold: FiniteFloat = 35.0
+
+
+class ColdDaysConfig(BaseModel):
+    """Threshold for daily mean temperature on cold days in degC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["cold_days"]
+    threshold: FiniteFloat = 15.0
+
+
+class TropicalNightsConfig(BaseModel):
+    """Threshold for warm nights in degC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["tropical_nights"]
+    threshold: FiniteFloat = 20.0
+
+
 ExceedancePercent = Annotated[FiniteFloat, Field(gt=0, lt=100)]
+
+
+def _check_increasing(values: list[float]) -> list[float]:
+    if values != sorted(set(values)):
+        raise ValueError("values must increase without duplicates.")
+    return values
+
+
+class RainDaysConfig(BaseModel):
+    """Daily rainfall thresholds in mm."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["rain_days"]
+    thresholds: Annotated[
+        list[Annotated[FiniteFloat, Field(gt=0)]], AfterValidator(_check_increasing)
+    ] = Field(default=[10, 20, 50, 100], min_length=1)
+
+
+class DroughtConfig(BaseModel):
+    """Accumulation scale in months for the yearly drought summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["spi_drought", "sri_drought"]
+    scale: SpiScale = 3
+
+
+class FlowEventsConfig(BaseModel):
+    """Percentage of reference days on which the threshold flow is exceeded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["high_flow", "low_flow"]
+    exceedance: ExceedancePercent | None = None
+
+    @model_validator(mode="after")
+    def _set_default(self) -> Self:
+        if self.exceedance is None:
+            self.exceedance = 5.0 if self.id == "high_flow" else 95.0
+        return self
+
+
+class AepConfig(BaseModel):
+    """Annual exceedance probabilities in percent and the years to fit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: (
+        Literal["aep_rx1day", "aep_rx3day", "aep_rx5day", "aep_txx", "aep_tnn"]
+        | Literal["aep_q_max", "aep_q3max", "aep_q7max", "aep_q7min", "aep_q30min"]
+    )
+    percent: Annotated[list[ExceedancePercent], AfterValidator(_check_increasing)] = (
+        Field(default=[1, 2, 5, 10, 20, 50], min_length=1)
+    )
+    period: tuple[StrictInt, StrictInt] | None = None
+
+    @model_validator(mode="after")
+    def _validate_period(self) -> Self:
+        if self.period is not None and self.period[1] - self.period[0] + 1 < 20:
+            raise ValueError("'period' must span at least 20 years.")
+        return self
 
 
 class FlowDurationConfig(BaseModel):
@@ -161,15 +298,9 @@ class FlowDurationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: Literal["flow_duration"]
-    exceedance: list[ExceedancePercent] = Field(
-        default=[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99], min_length=1
-    )
-
-    @model_validator(mode="after")
-    def _validate_increasing(self) -> Self:
-        if self.exceedance != sorted(set(self.exceedance)):
-            raise ValueError("'exceedance' must increase without duplicates.")
-        return self
+    exceedance: Annotated[
+        list[ExceedancePercent], AfterValidator(_check_increasing)
+    ] = Field(default=[1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99], min_length=1)
 
 
 IndexConfig = Annotated[
@@ -178,7 +309,14 @@ IndexConfig = Annotated[
     | SimpleIndexConfig
     | HotDaysConfig
     | HeatIndexConfig
-    | FlowDurationConfig,
+    | FlowDurationConfig
+    | HotSpellConfig
+    | ColdDaysConfig
+    | TropicalNightsConfig
+    | RainDaysConfig
+    | DroughtConfig
+    | FlowEventsConfig
+    | AepConfig,
     Field(discriminator="id"),
 ]
 

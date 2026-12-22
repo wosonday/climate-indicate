@@ -5,6 +5,13 @@ import pandas as pd
 import xarray as xr
 from xclim.core.calendar import percentile_doy
 
+from climflow.indices.common import (
+    MAX_MISSING_DAYS_PER_YEAR,
+    build_yearly_result,
+    count_run_length,
+    find_long_runs,
+    gather_time,
+)
 from climflow.quality import (
     align_exact,
     check_daily_axis,
@@ -15,7 +22,7 @@ from climflow.quality import (
     validate_temperature_values,
 )
 
-MAX_MISSING_DAYS_PER_YEAR = 15
+MIN_SPELL_DAYS = 6  # ETCCDI warm and cold spells
 _PERCENTILE_MARGIN = 1e-6
 _MIN_THRESHOLD_COVERAGE = 0.8
 
@@ -118,19 +125,16 @@ def _calculate_block_threshold(
     return threshold.sel(dayofyear=da.time.dt.dayofyear).transpose(*dims).to_numpy()
 
 
-def _calculate_percentile_exceedance(
+def _find_exceeding_days(
     da: xr.DataArray,
     reference_period: tuple[int, int],
-    year_start_month: int,
     percentile: int,
     *,
     above: bool,
 ) -> tuple[xr.DataArray, xr.DataArray]:
-    da = _prepare_temperature(da)
-    freq = get_year_start_freq(year_start_month)
+    """Mark days beyond the calendar-day percentile and days without a threshold."""
     check_reference_coverage(da, reference_period)
-    if da.chunks is not None:
-        da = da.chunk({dim: -1 if dim == "time" else "auto" for dim in da.dims})
+    da = gather_time(da)
 
     daily_threshold = xr.apply_ufunc(
         _calculate_block_threshold,
@@ -150,11 +154,27 @@ def _calculate_percentile_exceedance(
         if above
         else da < daily_threshold - _PERCENTILE_MARGIN
     )
+    return exceeds, daily_threshold.isnull()
+
+
+def _calculate_percentile_exceedance(
+    da: xr.DataArray,
+    reference_period: tuple[int, int],
+    year_start_month: int,
+    percentile: int,
+    *,
+    above: bool,
+) -> tuple[xr.DataArray, xr.DataArray]:
+    da = _prepare_temperature(da)
+    freq = get_year_start_freq(year_start_month)
+    exceeds, lacks_threshold = _find_exceeding_days(
+        da, reference_period, percentile, above=above
+    )
 
     missing = count_missing_days(da, freq)
     valid_days = da.resample(time=freq).count()
     exceeding_days = exceeds.resample(time=freq).sum()
-    has_nan_threshold = daily_threshold.isnull().resample(time=freq).any()
+    has_nan_threshold = lacks_threshold.resample(time=freq).any()
     percentage = (
         (100.0 * exceeding_days / valid_days.where(valid_days > 0))
         .where((missing <= MAX_MISSING_DAYS_PER_YEAR) & ~has_nan_threshold)
@@ -185,3 +205,129 @@ def calculate_tn10p(
         tasmin, reference_period, year_start_month, 10, above=False
     )
     return xr.Dataset({"tn10p": tn10p, "tn10p_missing_days": missing})
+
+
+def calculate_tx10p(
+    tasmax: xr.DataArray,
+    reference_period: tuple[int, int],
+    year_start_month: int = 1,
+) -> xr.Dataset:
+    """Compute annual percentage of cool days below the 10th reference percentile."""
+    tx10p, missing = _calculate_percentile_exceedance(
+        tasmax, reference_period, year_start_month, 10, above=False
+    )
+    return xr.Dataset({"tx10p": tx10p, "tx10p_missing_days": missing})
+
+
+def calculate_tn90p(
+    tasmin: xr.DataArray,
+    reference_period: tuple[int, int],
+    year_start_month: int = 1,
+) -> xr.Dataset:
+    """Compute annual percentage of warm nights above the 90th reference percentile."""
+    tn90p, missing = _calculate_percentile_exceedance(
+        tasmin, reference_period, year_start_month, 90, above=True
+    )
+    return xr.Dataset({"tn90p": tn90p, "tn90p_missing_days": missing})
+
+
+def _calculate_spell_days(
+    da: xr.DataArray,
+    reference_period: tuple[int, int],
+    year_start_month: int,
+    *,
+    is_warm: bool,
+) -> xr.Dataset:
+    da = _prepare_temperature(da)
+    freq = get_year_start_freq(year_start_month)
+    exceeds, lacks_threshold = _find_exceeding_days(
+        da, reference_period, 90 if is_warm else 10, above=is_warm
+    )
+    days = find_long_runs(exceeds, MIN_SPELL_DAYS).resample(time=freq).sum()
+    days = days.where(~lacks_threshold.resample(time=freq).any())
+    name = "wsdi" if is_warm else "csdi"
+    return build_yearly_result({name: (days, "d")}, count_missing_days(da, freq))
+
+
+def calculate_wsdi(
+    tasmax: xr.DataArray,
+    reference_period: tuple[int, int],
+    year_start_month: int = 1,
+) -> xr.Dataset:
+    """Count days in spells of 6 or more days above the 90th reference percentile.
+
+    A spell across the start of the year gives each year its own days.
+    """
+    return _calculate_spell_days(
+        tasmax, reference_period, year_start_month, is_warm=True
+    )
+
+
+def calculate_csdi(
+    tasmin: xr.DataArray,
+    reference_period: tuple[int, int],
+    year_start_month: int = 1,
+) -> xr.Dataset:
+    """Count days in spells of 6 or more days below the 10th reference percentile."""
+    return _calculate_spell_days(
+        tasmin, reference_period, year_start_month, is_warm=False
+    )
+
+
+def calculate_txn(tasmax: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
+    """Compute annual minimum of daily maximum temperature."""
+    tasmax = _prepare_temperature(tasmax)
+    freq = get_year_start_freq(year_start_month)
+    txn = tasmax.resample(time=freq).min()
+    return build_yearly_result({"txn": (txn, "degC")}, count_missing_days(tasmax, freq))
+
+
+def calculate_tnx(tasmin: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
+    """Compute annual maximum of daily minimum temperature."""
+    tasmin = _prepare_temperature(tasmin)
+    freq = get_year_start_freq(year_start_month)
+    tnx = tasmin.resample(time=freq).max()
+    return build_yearly_result({"tnx": (tnx, "degC")}, count_missing_days(tasmin, freq))
+
+
+def calculate_hot_spell(
+    tasmax: xr.DataArray, threshold: float = 35.0, year_start_month: int = 1
+) -> xr.Dataset:
+    """Compute the longest run of days with tasmax at or above threshold.
+
+    A run keeps its length across the start of the year; a missing day ends it.
+    """
+    tasmax = _prepare_temperature(tasmax)
+    freq = get_year_start_freq(year_start_month)
+    longest = count_run_length(tasmax >= threshold).resample(time=freq).max()
+    return build_yearly_result(
+        {"hot_spell": (longest, "d")}, count_missing_days(tasmax, freq)
+    )
+
+
+def calculate_cold_days(
+    tas: xr.DataArray, threshold: float = 15.0, year_start_month: int = 1
+) -> xr.Dataset:
+    """Count days with daily mean temperature at or below threshold, and their longest run."""
+    tas = _prepare_temperature(tas)
+    freq = get_year_start_freq(year_start_month)
+    is_cold = tas <= threshold
+    return build_yearly_result(
+        {
+            "cold_days": (is_cold.resample(time=freq).sum(), "d"),
+            "cold_spell": (count_run_length(is_cold).resample(time=freq).max(), "d"),
+        },
+        count_missing_days(tas, freq),
+    )
+
+
+def calculate_tropical_nights(
+    tasmin: xr.DataArray, threshold: float = 20.0, year_start_month: int = 1
+) -> xr.Dataset:
+    """Count nights with tasmin above threshold (ETCCDI TR uses 20 degC)."""
+    tasmin = _prepare_temperature(tasmin)
+    freq = get_year_start_freq(year_start_month)
+    nights = (tasmin > threshold).resample(time=freq).sum()
+    return build_yearly_result(
+        {"tropical_nights": (nights, "d")}, count_missing_days(tasmin, freq)
+    )

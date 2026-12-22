@@ -363,3 +363,59 @@ def test_one_csv_for_all_stations(tmp_path: Path) -> None:
     data["input"]["variables"]["pr"] = {"name": "rain", "units": "mm d-1"}
     with pytest.raises(ValidationError, match="one variable"):
         load_config(_write_config(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    ("index", "message"),
+    [
+        ({"id": "aep_q_max", "percent": [10, 5]}, "percent"),
+        ({"id": "aep_q_max", "percent": [0]}, "percent"),
+        ({"id": "aep_q_max", "percent": []}, "percent"),
+        ({"id": "aep_q_max", "period": [2001, 2019]}, "20 years"),
+        ({"id": "low_flow", "exceedance": 100}, "exceedance"),
+        ({"id": "sri_drought", "scale": 2}, "scale"),
+        ({"id": "rain_days", "thresholds": [0, 10]}, "thresholds"),
+        ({"id": "rain_days", "thresholds": [10, 10]}, "increase"),
+    ],
+)
+def test_wrong_options_of_extremes(
+    tmp_path: Path, index: dict[str, Any], message: str
+) -> None:
+    data = _streamflow_config()
+    data["indices"] = [index]
+    with pytest.raises(ValidationError, match=message):
+        load_config(_write_config(tmp_path, data))
+
+
+def test_defaults_of_extremes(tmp_path: Path) -> None:
+    data = _streamflow_config()
+    data["indices"] = [
+        {"id": "high_flow"},
+        {"id": "low_flow"},
+        {"id": "sri_drought"},
+        {"id": "aep_q_max", "period": [2001, 2020]},
+    ]
+    indices = [
+        i.model_dump() for i in load_config(_write_config(tmp_path, data)).indices
+    ]
+    assert [i["exceedance"] for i in indices[:2]] == [5, 95]
+    assert indices[2]["scale"] == 3
+    assert indices[3]["percent"] == [1, 2, 5, 10, 20, 50]
+
+
+@pytest.mark.parametrize(
+    "index",
+    ["spi_drought", "sri_drought", "tx10p", "tn90p", "wsdi", "csdi", "r95p", "r99p"]
+    + ["high_flow", "low_flow"],
+)
+def test_extremes_need_a_reference(tmp_path: Path, index: str) -> None:
+    data = _base_config()
+    data["input"] = {
+        "format": "netcdf",
+        "path": "a.nc",
+        "variables": {n: {"name": n} for n in ("pr", "tasmax", "tasmin", "q")},
+    }
+    data["indices"] = [{"id": index}]
+    del data["reference_period"]
+    with pytest.raises(ValidationError, match=rf"{index}.*reference_period"):
+        load_config(_write_config(tmp_path, data))

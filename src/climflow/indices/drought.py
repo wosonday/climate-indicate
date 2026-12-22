@@ -7,15 +7,20 @@ import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 
+from climflow.indices.common import count_run_length
 from climflow.quality import (
     calculate_valid_fraction,
     check_daily_axis,
     check_precipitation_units,
     check_reference_coverage,
     check_units,
+    get_year_start_freq,
     validate_discharge_values,
     validate_rain_values,
 )
+
+# Column and highest index value of drought, severe and extreme months (McKee, 1993).
+DROUGHT_LEVELS = {"months": -1.0, "severe_months": -1.5, "extreme_months": -2.0}
 
 
 def _calculate_monthly_sums(daily: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
@@ -140,3 +145,56 @@ def _standardize(
         result[f"{name}_{scale}"] = spi.assign_attrs(units="1")
         result[f"{name}_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
     return result
+
+
+def _summarize_drought(index: xr.DataArray, year_start_month: int) -> xr.Dataset:
+    """Summarize a monthly standardized index by year; an undefined month gives NaN."""
+    name = f"{str(index.name).split('_')[0]}_drought"
+    freq = get_year_start_freq(year_start_month)
+    missing = 12 - index.resample(time=freq).count()
+    is_dry = index <= DROUGHT_LEVELS["months"]
+    yearly = {
+        **{
+            key: ((index <= level).resample(time=freq).sum(), "months")
+            for key, level in DROUGHT_LEVELS.items()
+        },
+        "longest": (count_run_length(is_dry).resample(time=freq).max(), "months"),
+        "severity": (-index.where(is_dry).resample(time=freq).sum(), "1"),
+        "lowest": (index.resample(time=freq).min(), "1"),
+    }
+    result = xr.Dataset(
+        {
+            f"{name}_{key}": values.where(missing == 0).assign_attrs(units=units)
+            for key, (values, units) in yearly.items()
+        }
+    )
+    return result.assign(
+        {f"{name}_missing_months": missing.assign_attrs(units="months")}
+    )
+
+
+def calculate_spi_drought(
+    pr: xr.DataArray,
+    scale: int,
+    reference_period: tuple[int, int],
+    year_start_month: int = 1,
+) -> xr.Dataset:
+    """Summarize meteorological drought of each year from SPI at one scale.
+
+    Months at or below -1 (drought), -1.5 (severe) and -2 (extreme), the longest run
+    of drought months (kept across the start of the year), their summed deficit and
+    the lowest value.
+    """
+    spi = calculate_spi(pr, [scale], reference_period)
+    return _summarize_drought(spi[f"spi_{scale}"], year_start_month)
+
+
+def calculate_sri_drought(
+    q: xr.DataArray,
+    scale: int,
+    reference_period: tuple[int, int],
+    year_start_month: int = 1,
+) -> xr.Dataset:
+    """Summarize streamflow drought of each year from SRI, as calculate_spi_drought."""
+    sri = calculate_sri(q, [scale], reference_period)
+    return _summarize_drought(sri[f"sri_{scale}"], year_start_month)
