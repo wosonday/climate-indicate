@@ -1,6 +1,7 @@
 """End-to-end run of every index from CSV and from one NetCDF file per variable."""
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import pytest
 import xarray as xr
 import yaml
 
+from climflow import runner
 from climflow.config import INDEX_VARIABLES
 from climflow.runner import run
 
@@ -63,12 +65,14 @@ def _create_weather() -> xr.Dataset:
     )
 
 
-def _run(folder: Path, name: str, inputs: dict[str, Any]) -> Path:
+def _run(
+    folder: Path, name: str, inputs: dict[str, Any], ids: Iterable[str] = INDEX_VARIABLES
+) -> Path:
     payload = {
         "input": inputs,
         "year_start_month": 5,
         "reference_period": [1981, 2010],
-        "indices": [{"id": i, **OPTIONS.get(i, {})} for i in INDEX_VARIABLES],
+        "indices": [{"id": i, **OPTIONS.get(i, {})} for i in ids],
         "output": {"path": name},
     }
     config = folder / f"{name}.yaml"
@@ -130,6 +134,48 @@ def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
         actual = from_csv[name].sel(station=expected.station)
         np.testing.assert_array_equal(actual[axis], expected[axis])
         np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+
+
+def test_blocks_and_memory_agree(
+    results: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    loaded = results[1]
+    monkeypatch.setattr(runner, "MAX_LOADED_BYTES", 0)
+    variables = {n: {"name": n, "path": f"{n}.nc"} for n in UNITS}
+    ids = ["rx5day", "tx90p", "vpd", "heat_index", "q7min", "bfi", "sri", "aep_txx"]
+    lazy = _run(
+        loaded.parent, "lazy", {"format": "netcdf", "variables": variables}, ids
+    ).parent
+    for index_id in ids:
+        with (
+            xr.open_dataset(loaded / f"{index_id}.nc", engine="h5netcdf") as expected,
+            xr.open_dataset(lazy / f"{index_id}.nc", engine="h5netcdf") as actual,
+        ):
+            xr.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+            for name, values in expected.data_vars.items():
+                assert actual[name].attrs == values.attrs
+
+
+def test_only_small_input_is_loaded(
+    results: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = results[1].parent
+    inputs = {
+        "format": "netcdf",
+        "variables": {"tasmax": {"name": "tasmax", "path": "tasmax.nc"}},
+    }
+    chunks: list[object] = []
+
+    def _record(tasmax: xr.DataArray, **_: object) -> xr.Dataset:
+        chunks.append(tasmax.chunks)
+        return xr.Dataset({"txx": tasmax[:1]})
+
+    monkeypatch.setitem(runner._INDICES, "txx", _record)
+    _run(folder, "small", inputs, ["txx"])
+    monkeypatch.setattr(runner, "MAX_LOADED_BYTES", 1000)
+    _run(folder, "large", inputs, ["txx"])
+    assert chunks[0] is None
+    assert chunks[1] is not None
 
 
 def test_hourly_columns_stand_beside_the_daily_ones(

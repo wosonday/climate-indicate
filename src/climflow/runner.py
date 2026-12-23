@@ -75,7 +75,9 @@ _TRACKED_PACKAGES = (
     "numpy",
     "scipy",
 )
-
+# Input up to this size in memory is loaded once; larger grids are read in blocks.
+# Percentile indices need about 22 times the input: 3.2 GB at this limit.
+MAX_LOADED_BYTES = 100_000_000
 
 # The options of an index in the YAML have the names of the function arguments.
 _INDICES: dict[str, Callable[..., xr.Dataset]] = {
@@ -237,6 +239,8 @@ def run(config_path: Path) -> Path:
         output_files: list[str] = []
         extension = ".csv" if cfg.input.format == "csv" else ".nc"
         with read_dataset(cfg.input) as dataset:
+            if dataset.nbytes <= MAX_LOADED_BYTES:
+                dataset.load()
             if cfg.reference_period is not None:
                 check_reference_coverage(dataset.time, cfg.reference_period)
             for index in cfg.indices:
