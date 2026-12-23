@@ -69,7 +69,8 @@ def _convert_units(
         )
         if parsed is not None and declared is not None and parsed != declared:
             raise ValueError(
-                f"File units {file_units} conflict with declared units {declared_units}"
+                f"{name}: file units {file_units} conflict with declared units "
+                f"{declared_units}"
             )
     source = parsed if parsed is not None else declared
     if source is None:

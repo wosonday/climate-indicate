@@ -3,14 +3,13 @@
 import argparse
 import logging
 import sys
-import warnings
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import yaml
 from pydantic import ValidationError
 
+from climate_indicate import quiet_imports
 from climate_indicate.config import load_config
 
 
@@ -36,23 +35,6 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-@contextmanager
-def _quiet_cli_imports() -> Iterator[None]:
-    pint_logger = logging.getLogger("pint")
-    previous_level = pint_logger.level
-    pint_logger.setLevel(logging.ERROR)
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=r"Import\(s\) unavailable to set up matplotlib support",
-                category=UserWarning,
-            )
-            yield
-    finally:
-        pint_logger.setLevel(previous_level)
-
-
 def _format_error(error: ValueError | OSError | yaml.YAMLError) -> str:
     if isinstance(error, ValidationError):
         lines: list[str] = []
@@ -71,7 +53,7 @@ def _format_error(error: ValueError | OSError | yaml.YAMLError) -> str:
 
 
 def _load_runner() -> Callable[..., Path]:
-    with _quiet_cli_imports():
+    with quiet_imports():
         from climate_indices import logging_config
 
         from climate_indicate import runner
@@ -82,7 +64,7 @@ def _load_runner() -> Callable[..., Path]:
 
 
 def _load_checker() -> Callable[..., Path]:
-    with _quiet_cli_imports():
+    with quiet_imports():
         from climate_indicate import suspicious_days
 
     return suspicious_days.write_suspicious_days
