@@ -44,6 +44,19 @@ from climate_indicate.runner import run
 manifest = run(Path("config.yaml"))
 ```
 
+Nếu đã chạy lệnh `run` trước đó, đổi `output.path` hoặc dọn `results/` trước.
+
+Để dùng phần `input` của tệp YAML rồi tự gọi hàm:
+
+```python
+import climate_indicate as ci
+from climate_indicate.config import load_config
+from climate_indicate.readers import read_dataset
+
+with read_dataset(load_config(Path("config.yaml")).input) as data:
+    rx7day = ci.calculate_rx_nday(data["pr"], days=7).load()
+```
+
 ## Các khóa của tệp YAML
 
 | Khóa | Bắt buộc | Nghĩa |

@@ -73,23 +73,23 @@ print(q7min.to_dataframe())
 
 ## Lưới lớn: tốc độ và bộ nhớ
 
-`read_netcdf` chưa đọc giá trị vào bộ nhớ; chúng được đọc theo khối khi tính. Vì vậy:
+`read_netcdf` quét hết giá trị một lần để kiểm tra, nên mất thời gian với lưới lớn, nhưng không giữ chúng trong bộ nhớ. Khi tính, giá trị được đọc lại theo khối. Vì vậy:
 
 - Dùng `with` để đóng tệp khi xong, và gọi `.load()` hoặc `.to_netcdf()` **bên trong** khối `with`.
 - Lưới nhỏ (đến khoảng 100 MB, tức 2.000 ô × 34 năm × 1 biến float32) nên nạp hết trước, bằng `data = data.load()`. Các chỉ số theo tháng (`spi`, `sri`, `vpd`, `hurs_mean`) khi đó nhanh hơn nhiều.
 - Chỉ số phân vị theo ngày (`tx90p`, `tn10p`, `tx10p`, `tn90p`, `wsdi`, `csdi`) tốn bộ nhớ nhất: 3,2 GB cho 100 MB đầu vào. Nên thử trên một vùng nhỏ trước.
-- Khi gọi hàm chỉ số trên mảng chưa nạp, giá trị vô lý chỉ báo lỗi lúc tính.
+- Với mảng dask tự tạo, không qua các hàm đọc, hàm chỉ số chỉ báo giá trị vô lý lúc tính.
 
 ## Ẩn nhật ký của thư viện SPI
 
 ```python
 import logging
 
-spi = ci.calculate_spi(data["pr"], [3], (1981, 2010))
 logging.getLogger("climate_indices").setLevel(logging.WARNING)
+spi = ci.calculate_spi(data["pr"], [3], (1981, 2010))
 ```
 
-Đặt mức nhật ký một lần là đủ cho các lần gọi sau.
+Đặt mức nhật ký một lần, trước khi tính.
 
 ## Danh sách hàm
 

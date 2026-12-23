@@ -124,6 +124,8 @@ uv run python docs/examples/make_temperature_example.py ../climate-example
 ```
 
 ```python
+import climate_indicate as ci
+
 folder = "../climate-example"
 data = ci.read_stations(
     f"{folder}/stations",
@@ -155,7 +157,7 @@ Kết quả của `DEMO1`, năm 2004:
 
 `dtr` = 8,1 °C, trong khi `txx` − `tnn` = 28,0 °C. AEP dùng cả 34 năm, 1981–2014.
 
-**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi đọc cả hai biến cùng lúc, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin. Nếu chỉ đọc một biến, hoặc đưa nhầm biến vào hàm, chương trình **không** phát hiện được. Vì vậy nên đọc cả hai.
+**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi đọc cả hai biến cùng lúc, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; với YAML, chạy thử `../climate-example/swapped.yaml` để xem. Nếu chỉ đọc một biến, hoặc đưa nhầm biến vào hàm, chương trình **không** phát hiện được. Vì vậy nên đọc cả hai.
 
 ## 6. Tìm ngày đáng ngờ trước khi dùng kết quả
 

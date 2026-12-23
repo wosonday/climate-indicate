@@ -24,7 +24,6 @@ def test_every_public_name_resolves() -> None:
     assert len(set(ci.__all__)) == len(ci.__all__)
     assert set(ci.__all__) == set(ci._SOURCES)
     assert all(callable(getattr(ci, name)) for name in ci.__all__)
-    assert set(ci.__all__) <= set(dir(ci))
     unknown = "calculate_nothing"
     with pytest.raises(AttributeError, match="no attribute 'calculate_nothing'"):
         getattr(ci, unknown)
@@ -34,6 +33,7 @@ def test_import_is_light_and_first_use_is_quiet() -> None:
     code = (
         "import sys, climate_indicate as ci\n"
         "assert not {'xarray', 'pandas', 'xclim', 'pydantic'} & set(sys.modules)\n"
+        "assert set(ci.__all__) <= set(dir(ci))\n"
         "ci.calculate_vpd, ci.calculate_spi, ci.read_netcdf\n"
         "assert 'xclim' in sys.modules\n"
     )
@@ -154,6 +154,10 @@ def test_wrong_arguments_are_named(inputs: Path) -> None:
         ci.read_stations(folder, stations, tasmax=("tmax", "K"))
     with pytest.raises(ValueError, match="Unknown variable 'm3 s-1'"):
         ci.read_station_table(inputs / "flow.csv", "m3 s-1", "q")
+    wrong_units: list[Any] = [("q", "m3 s-1"), "", None]
+    for wrong in wrong_units:
+        with pytest.raises(ValueError, match="units: expected text"):
+            ci.read_station_table(inputs / "flow.csv", "q", wrong)
     with pytest.raises(FileNotFoundError, match="path: no such file"):
         ci.read_station_table(folder, "q", "m3 s-1")
     with pytest.raises(ValueError, match=r"tasmax: expected a name or \(name, units\)"):
@@ -162,6 +166,11 @@ def test_wrong_arguments_are_named(inputs: Path) -> None:
         ci.read_netcdf({"tasmin": inputs / "tn.nc"}, tasmax="tx")
     with pytest.raises(ValueError, match="Missing tasmin units"):
         ci.read_netcdf(inputs / "both.nc", tasmin="tn")
+    placeholder = xr.Dataset({"pr": ("time", [1.0], {"units": "var_unit"})}, {"time": [0]})
+    placeholder.time.attrs["units"] = "days since 2001-01-01"
+    placeholder.to_netcdf(inputs / "rain.nc", engine="h5netcdf")
+    with pytest.raises(ValueError, match=r"'var_unit'; .* pr=\(\"name in file\", \"mm d-1\"\)"):
+        ci.read_netcdf(inputs / "rain.nc", pr="pr")
     with pytest.raises(ValueError, match="tasmax: file units K conflict"):
         ci.read_netcdf(inputs / "both.nc", tasmax=("tx", "degC"))
 

@@ -165,7 +165,11 @@ def _read_station_columns_file(
     ids = _read_station_columns(path)  # rejects duplicate columns
     coordinates: dict[str, tuple[str, np.ndarray]] = {}
     if metadata is not None:
+        columns = ids
         ids, coordinates = _read_metadata(metadata)
+        for station in ids:
+            if station not in columns:
+                raise ValueError(f"{path.name}: no column for station {station!r}")
     return _build_station_dataset(
         {key: _read_days(path, tuple(ids))}, ids, coordinates
     )
@@ -271,12 +275,12 @@ def _check_variable_names(names: Mapping[str, object]) -> None:
             )
 
 
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _is_name_and_units(value: object) -> bool:
-    return (
-        isinstance(value, tuple)
-        and len(value) == 2
-        and all(isinstance(part, str) and part.strip() for part in value)
-    )
+    return isinstance(value, tuple) and len(value) == 2 and all(map(_is_text, value))
 
 
 def read_stations(
@@ -314,6 +318,8 @@ def read_station_table(
     as in read_stations, adds coordinates and chooses the stations to read.
     """
     _check_variable_names({variable: units})
+    if not _is_text(units):
+        raise ValueError(f"units: expected text such as 'm3 s-1', got {units!r}")
     if not Path(path).is_file():
         raise FileNotFoundError(f"path: no such file: {path}")
     metadata = None if stations is None else Path(stations)

@@ -10,6 +10,7 @@ import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib import import_module
+from threading import RLock
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -185,23 +186,27 @@ _MODULES = {
 }
 _SOURCES = {name: module for module, names in _MODULES.items() for name in names}
 
+# Two threads in quiet_imports at once could leave the pint logger at ERROR.
+_QUIET_LOCK = RLock()
+
 
 @contextmanager
 def quiet_imports() -> Iterator[None]:
     """Hide the unit and plotting notices that xclim prints when imported."""
     pint_logger = logging.getLogger("pint")
-    previous_level = pint_logger.level
-    pint_logger.setLevel(logging.ERROR)
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=r"Import\(s\) unavailable to set up matplotlib support",
-                category=UserWarning,
-            )
-            yield
-    finally:
-        pint_logger.setLevel(previous_level)
+    with _QUIET_LOCK:
+        previous_level = pint_logger.level
+        pint_logger.setLevel(logging.ERROR)
+        try:
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message=r"Import\(s\) unavailable to set up matplotlib support",
+                    category=UserWarning,
+                )
+                yield
+        finally:
+            pint_logger.setLevel(previous_level)
 
 
 def __getattr__(name: str) -> object:

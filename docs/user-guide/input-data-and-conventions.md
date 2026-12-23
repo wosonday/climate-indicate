@@ -73,7 +73,8 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `Unknown variable` | Tên biến phải là một trong bảng trên, như `pr`, không phải tên cột |
 | `expected (column, units)` | Ghi cả tên cột và đơn vị: `pr=("rain", "mm d-1")` |
 | `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp |
-| `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, hoặc sửa đơn vị viết sai |
+| `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, như `pr=("pr", "mm d-1")`, hoặc sửa đơn vị viết sai |
+| `no column for station` | Danh sách trạm có mã không phải là một cột của tệp |
 | `outside`, `negative precipitation` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`; để ô trống hoặc `NA` |
 | `are the two swapped?` | `tasmax` và `tasmin` có thể bị khai báo ngược |
 | `rows have more fields than the header` | Tệp CSV có dấu phẩy thập phân hoặc thừa cột |
@@ -93,15 +94,15 @@ uv run --script scripts/fetch_era5_humidity.py LUOI.nc TEN_BIEN data/era5 1980 2
 Dùng tệp này cho cả hai cách tính (từ trung bình ngày và từ số liệu giờ):
 
 ```python
-grid = ci.read_netcdf(
+with ci.read_netcdf(
     "data/era5/era5_land_daily_1980_2014.nc",
     tas="tas",
     hurs="hurs",
     vpd_hourly="vpd",
     heat_index_hourly="heat_index",
-)
-vpd = ci.calculate_vpd(grid["tas"], grid["hurs"], grid["vpd_hourly"])
-heat = ci.calculate_heat_index(
-    grid["tas"], grid["hurs"], heat_index_hourly=grid["heat_index_hourly"]
-)
+) as grid:
+    vpd = ci.calculate_vpd(grid["tas"], grid["hurs"], grid["vpd_hourly"]).load()
+    heat = ci.calculate_heat_index(
+        grid["tas"], grid["hurs"], heat_index_hourly=grid["heat_index_hourly"]
+    ).load()
 ```
