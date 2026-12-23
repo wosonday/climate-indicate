@@ -4,11 +4,11 @@ import importlib.metadata
 import json
 import platform
 import shutil
-import tempfile
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import xarray as xr
 
@@ -274,9 +274,9 @@ def run(config_path: Path) -> Path:
     output_dir = cfg.output.path
     _ensure_output_available(output_dir)
     output_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{output_dir.name}.tmp-", dir=output_dir.parent)
-    )
+    # Not mkdtemp: it makes a private folder, and the results would stay private.
+    staging_dir = output_dir.parent / f".{output_dir.name}.tmp-{uuid4().hex}"
+    staging_dir.mkdir()
     try:
         output_files: list[str] = []
         extension = ".csv" if cfg.input.format == "csv" else ".nc"
