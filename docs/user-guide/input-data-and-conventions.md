@@ -4,7 +4,7 @@
 
 ## Biến và đơn vị
 
-Số liệu phải theo **ngày**. Bên trái là tên của climflow, dùng làm khóa trong `input.variables`.
+Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, dùng làm khóa trong `input.variables`.
 
 | Khóa | Đại lượng | Đơn vị sau khi đọc | Giá trị làm chương trình dừng |
 |---|---|---|---|

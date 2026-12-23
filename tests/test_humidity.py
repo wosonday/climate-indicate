@@ -6,7 +6,7 @@ import pytest
 import xarray as xr
 from dask.callbacks import Callback
 
-from climflow.indices.humidity import (
+from climate_indicate.indices.humidity import (
     calculate_heat_index,
     calculate_hurs_mean,
     calculate_vpd,

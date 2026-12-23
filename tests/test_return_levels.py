@@ -10,7 +10,7 @@ from dask.callbacks import Callback
 from scipy.special import gamma
 from scipy.stats import genextreme
 
-from climflow.indices.return_levels import (
+from climate_indicate.indices.return_levels import (
     calculate_aep,
     calculate_l_moments,
     fit_gev,

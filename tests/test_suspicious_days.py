@@ -8,10 +8,10 @@ import pytest
 import xarray as xr
 import yaml
 
-from climflow.cli import main
-from climflow.indices.temperature import calculate_dtr
-from climflow.quality import check_temperature_order, standardize_temperature
-from climflow.suspicious_days import find_suspicious_days
+from climate_indicate.cli import main
+from climate_indicate.indices.temperature import calculate_dtr
+from climate_indicate.quality import check_temperature_order, standardize_temperature
+from climate_indicate.suspicious_days import find_suspicious_days
 
 TIME = pd.date_range("1991-01-01", "2000-12-31")
 

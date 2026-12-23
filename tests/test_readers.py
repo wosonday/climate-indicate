@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from climflow.config import InputConfig, VariableConfig, VariableName
-from climflow.readers import read_dataset
+from climate_indicate.config import InputConfig, VariableConfig, VariableName
+from climate_indicate.readers import read_dataset
 
 
 @pytest.fixture

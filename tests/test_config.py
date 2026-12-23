@@ -6,7 +6,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from climflow.config import SpiConfig, load_config
+from climate_indicate.config import SpiConfig, load_config
 
 
 def _base_config() -> dict[str, Any]:

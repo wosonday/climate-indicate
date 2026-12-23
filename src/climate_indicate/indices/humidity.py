@@ -3,8 +3,8 @@
 import xarray as xr
 from xclim import compute
 
-from climflow.indices.common import MAX_MISSING_DAYS_PER_YEAR
-from climflow.quality import (
+from climate_indicate.indices.common import MAX_MISSING_DAYS_PER_YEAR
+from climate_indicate.quality import (
     align_exact,
     check_daily_axis,
     check_units,

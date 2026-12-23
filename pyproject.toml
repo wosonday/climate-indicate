@@ -1,5 +1,5 @@
 [project]
-name = "climflow"
+name = "climate-indicate"
 version = "0.1.0"
 description = "Climate indices from station CSV and gridded data"
 readme = "README.md"
@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
-climflow = "climflow.cli:main"
+climate-indicate = "climate_indicate.cli:main"
 
 [dependency-groups]
 dev = ["basedpyright", "cdsapi>=0.7.7", "pandas-stubs", "pytest>=9.2.0", "ruff", "types-pyyaml"]

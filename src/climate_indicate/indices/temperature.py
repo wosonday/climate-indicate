@@ -7,13 +7,13 @@ import pandas as pd
 import xarray as xr
 from xclim.core.calendar import percentile_doy
 
-from climflow.indices.common import (
+from climate_indicate.indices.common import (
     build_yearly_result,
     count_run_length,
     find_long_runs,
     gather_time,
 )
-from climflow.quality import (
+from climate_indicate.quality import (
     TEMPERATURE_MARGIN,
     align_exact,
     check_daily_axis,

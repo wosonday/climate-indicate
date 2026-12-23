@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from climflow.config import load_config
-from climflow.quality import TEMPERATURE_MARGIN
-from climflow.readers import read_dataset
+from climate_indicate.config import load_config
+from climate_indicate.quality import TEMPERATURE_MARGIN
+from climate_indicate.readers import read_dataset
 
 _TEMPERATURES = ("tasmax", "tasmin", "tas")
 WINDOW_DAYS = 7  # on each side of the calendar day

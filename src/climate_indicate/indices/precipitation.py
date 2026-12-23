@@ -4,14 +4,14 @@ from collections.abc import Sequence
 
 import xarray as xr
 
-from climflow.indices.common import (
+from climate_indicate.indices.common import (
     THRESHOLD_MARGIN,
     build_yearly_result,
     calculate_reference_quantile,
     count_run_length,
     sum_windows,
 )
-from climflow.quality import (
+from climate_indicate.quality import (
     check_daily_axis,
     check_precipitation_units,
     count_missing_days,

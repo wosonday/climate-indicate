@@ -1,6 +1,6 @@
-# Hướng dẫn sử dụng climflow
+# Hướng dẫn sử dụng climate-indicate
 
-`climflow` tính các chỉ số mưa, nhiệt độ, độ ẩm, hạn và dòng chảy từ số liệu **ngày**, bằng một tệp YAML và một lệnh, hoặc từ Python.
+`climate-indicate` tính các chỉ số mưa, nhiệt độ, độ ẩm, hạn và dòng chảy từ số liệu **ngày**, bằng một tệp YAML và một lệnh, hoặc từ Python.
 
 | Bạn cần | Đọc |
 |---|---|
@@ -67,8 +67,8 @@ Chạy:
 
 ```bash
 uv run python make_example.py
-uv run climflow validate config.yaml
-uv run climflow run config.yaml
+uv run climate-indicate validate config.yaml
+uv run climate-indicate run config.yaml
 ```
 
 Kết quả nằm trong `results/`: `rx5day.csv`, `spi.csv`, `hot_days.csv`, `aep_rx1day.csv` và `manifest.json`.

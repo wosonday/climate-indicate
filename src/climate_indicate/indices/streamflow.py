@@ -5,7 +5,7 @@ from collections.abc import Sequence
 import numpy as np
 import xarray as xr
 
-from climflow.indices.common import (
+from climate_indicate.indices.common import (
     MAX_MISSING_DAYS_PER_YEAR,
     THRESHOLD_MARGIN,
     build_yearly_result,
@@ -15,7 +15,7 @@ from climflow.indices.common import (
     gather_time,
     sum_windows,
 )
-from climflow.quality import (
+from climate_indicate.quality import (
     check_daily_axis,
     check_units,
     count_missing_days,

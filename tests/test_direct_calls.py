@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from climflow.indices.drought import calculate_monthly_total, calculate_spi
-from climflow.indices.precipitation import calculate_rx_nday
+from climate_indicate.indices.drought import calculate_monthly_total, calculate_spi
+from climate_indicate.indices.precipitation import calculate_rx_nday
 
 calculate_rx5day = partial(calculate_rx_nday, days=5)
 

@@ -11,8 +11,8 @@ import xarray as xr
 from dask.callbacks import Callback
 from xclim.indicators import atmos
 
-from climflow.indices import drought, precipitation, streamflow, temperature
-from climflow.quality import standardize_temperature
+from climate_indicate.indices import drought, precipitation, streamflow, temperature
+from climate_indicate.quality import standardize_temperature
 
 REFERENCE = (1981, 2010)
 Index = Callable[[xr.DataArray], xr.Dataset]

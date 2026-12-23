@@ -11,9 +11,9 @@ import pytest
 import xarray as xr
 import yaml
 
-from climflow import runner
-from climflow.config import INDEX_VARIABLES
-from climflow.runner import run
+from climate_indicate import runner
+from climate_indicate.config import INDEX_VARIABLES
+from climate_indicate.runner import run
 
 STATIONS = ["007", "ST02"]
 UNITS = {

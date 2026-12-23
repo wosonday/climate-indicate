@@ -6,11 +6,11 @@
 
 | Lệnh | Việc làm | In ra khi thành công |
 |---|---|---|
-| `climflow validate config.yaml` | Kiểm tra tệp YAML, không đọc số liệu | không in gì |
-| `climflow run config.yaml` | Tính mọi chỉ số và ghi kết quả | đường dẫn `manifest.json` |
-| `climflow check config.yaml days.csv` | Liệt kê ngày có nhiệt độ đáng ngờ của trạm | đường dẫn tệp CSV vừa ghi |
+| `climate-indicate validate config.yaml` | Kiểm tra tệp YAML, không đọc số liệu | không in gì |
+| `climate-indicate run config.yaml` | Tính mọi chỉ số và ghi kết quả | đường dẫn `manifest.json` |
+| `climate-indicate check config.yaml days.csv` | Liệt kê ngày có nhiệt độ đáng ngờ của trạm | đường dẫn tệp CSV vừa ghi |
 
-Chạy qua uv: `uv run climflow ...`. Mã thoát là `0` khi thành công, `1` khi có lỗi (nội dung lỗi ở stderr) và `2` khi gõ sai lệnh.
+Chạy qua uv: `uv run climate-indicate ...`. Mã thoát là `0` khi thành công, `1` khi có lỗi (nội dung lỗi ở stderr) và `2` khi gõ sai lệnh.
 
 `validate` chỉ xem tệp YAML. Đường dẫn sai, cột thiếu hay giá trị vô lý chỉ hiện ra khi `run`.
 
@@ -26,7 +26,7 @@ Chạy qua uv: `uv run climflow ...`. Mã thoát là `0` khi thành công, `1` k
 
 Trong CSV, ngày có dạng `YYYY-MM-DD`, giá trị không xác định là ô trống và mã trạm giữ nguyên dạng chữ. `time` là ngày đầu của năm hoặc tháng.
 
-`manifest.json` ghi cấu hình đã đọc, đường dẫn đầu vào, danh sách tệp kết quả và phiên bản của Python, `climflow`, `xclim`, `climate-indices`, `xarray`, `numpy`, `scipy`. Giữ tệp này để tính lại được kết quả.
+`manifest.json` ghi cấu hình đã đọc, đường dẫn đầu vào, danh sách tệp kết quả và phiên bản của Python, `climate-indicate`, `xclim`, `climate-indices`, `xarray`, `numpy`, `scipy`. Giữ tệp này để tính lại được kết quả.
 
 ## `check`: ngày có nhiệt độ đáng ngờ
 
@@ -40,7 +40,7 @@ Cột `reason` ghi lý do:
 | `<biến> far from normal` | Lệch hơn 6 lần độ lệch chuẩn bền vững (tính từ trung vị độ lệch tuyệt đối, tối thiểu 0,5 °C) so với trung vị của 15 ngày quanh ngày đó trong mọi năm; cần ít nhất 30 giá trị |
 | `<biến> jump` | Cao hơn, hoặc thấp hơn, cả hôm trước lẫn hôm sau trên 10 °C |
 
-Các cột `<biến>_normal` là trung vị nói trên. Đợt nóng hoặc lạnh thật cũng có thể nằm trong danh sách. Ví dụ thực tế: [temperature-indices.md](../temperature-indices.md).
+Các cột `<biến>_normal` là trung vị nói trên. Đợt nóng hoặc lạnh thật cũng có thể nằm trong danh sách. Ví dụ với lỗi cài sẵn: [temperature-indices.md](../temperature-indices.md).
 
 ## Tốc độ và bộ nhớ
 

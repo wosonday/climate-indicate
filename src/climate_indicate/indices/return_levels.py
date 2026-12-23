@@ -8,7 +8,7 @@ import xarray as xr
 from scipy.special import gamma
 from scipy.stats import genextreme
 
-from climflow.indices.common import gather_time
+from climate_indicate.indices.common import gather_time
 
 MIN_YEARS = 20
 _GUMBEL_LIMIT = 1e-6

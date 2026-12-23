@@ -7,12 +7,12 @@ import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 
-from climflow.indices.common import (
+from climate_indicate.indices.common import (
     MIN_REFERENCE_SHARE,
     count_run_length,
     gather_time,
 )
-from climflow.quality import (
+from climate_indicate.quality import (
     calculate_valid_fraction,
     check_daily_axis,
     check_precipitation_units,

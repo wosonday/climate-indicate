@@ -10,7 +10,7 @@ from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 from dask.callbacks import Callback
 
-from climflow.indices.drought import (
+from climate_indicate.indices.drought import (
     calculate_monthly_total,
     calculate_spi,
     find_unreliable_months,
@@ -251,7 +251,7 @@ def test_large_grid_has_bounded_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
         return totals, xr.ones_like(totals).assign_attrs(units="1")
 
     monkeypatch.setattr(
-        "climflow.indices.drought._calculate_monthly_sums", get_monthly_rainfall
+        "climate_indicate.indices.drought._calculate_monthly_sums", get_monthly_rainfall
     )
 
     def reject_compute(_graph: object) -> None:
