@@ -165,7 +165,7 @@ Quy tắc cho nhiệt độ và độ ẩm:
 - Cách chọn, tìm và dùng `tasmax`, `tasmin`, `tas` cho từng chỉ số: [docs/temperature-indices.md](docs/temperature-indices.md).
 - Năm thiếu quá 15 ngày, hoặc tháng thiếu quá 3 ngày, cho `NaN`. Biến `<chỉ_số>_missing_days` ghi số ngày thiếu.
 - Nhiệt độ ngoài khoảng -90 đến 60 degC, độ ẩm dưới 0 hoặc trên 105% làm chương trình dừng.
-- Ngày có `tasmax` thấp hơn `tasmin` bị coi là thiếu khi tính `dtr`.
+- Ngày có `tasmax` thấp hơn `tasmin` bị coi là thiếu khi tính `dtr`. Nếu quá nửa số ngày của một trạm hoặc ô như vậy, chương trình dừng vì hai biến có thể bị khai báo ngược.
 - `vpd` và `heat_index` dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa. Đây là kết quả chính.
 - Có số liệu giờ thì khai báo thêm `vpd_hourly` (trung bình ngày của VPD từng giờ) và `heat_index_hourly` (Heat Index giờ cao nhất trong ngày). Cùng tệp kết quả sẽ có thêm `vpd_hourly`, `heat_index_hourly_max`, `heat_index_hourly_days`; kết quả chính không đổi.
 - Heat Index không xác định từ 20 degC trở xuống.
@@ -199,6 +199,14 @@ Kiểm tra tính hợp lệ của tệp cấu hình trước khi chạy:
 ```bash
 uv run climflow validate config.yaml
 ```
+
+Liệt kê ngày có nhiệt độ đáng ngờ ở số liệu trạm CSV, để người dùng tự xem (không xóa, không sửa số liệu):
+
+```bash
+uv run climflow check config.yaml ngay_dang_ngo.csv
+```
+
+Mỗi dòng là một ngày của một trạm, cột `reason` ghi lý do: `tasmax <= tasmin`; `far from normal` (lệch hơn 6 lần độ lệch chuẩn so với trung vị của 15 ngày quanh ngày đó trong mọi năm); `jump` (cao hơn hoặc thấp hơn cả hôm trước lẫn hôm sau trên 10 degC). Ngày lạnh hoặc nóng thật cũng có thể nằm trong danh sách.
 
 Chạy tính toán và xuất kết quả:
 

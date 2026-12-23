@@ -23,6 +23,7 @@ def _build_parser() -> argparse.ArgumentParser:
     for name, help_text in (
         ("validate", "Validate a YAML run configuration file."),
         ("run", "Run climate index calculations from a YAML configuration file."),
+        ("check", "List doubtful station temperatures of a YAML configuration file."),
     ):
         subparser = subparsers.add_parser(name, help=help_text)
         subparser.add_argument(
@@ -30,6 +31,8 @@ def _build_parser() -> argparse.ArgumentParser:
             type=Path,
             help="Path to the YAML configuration file.",
         )
+        if name == "check":
+            subparser.add_argument("table", type=Path, help="CSV file to write.")
     return parser
 
 
@@ -67,7 +70,7 @@ def _format_error(error: ValueError | OSError | yaml.YAMLError) -> str:
     return str(error)
 
 
-def _load_runner() -> Callable[[Path], Path]:
+def _load_runner() -> Callable[..., Path]:
     with _quiet_cli_imports():
         from climate_indices import logging_config
 
@@ -78,12 +81,26 @@ def _load_runner() -> Callable[[Path], Path]:
     return runner.run
 
 
+def _load_checker() -> Callable[..., Path]:
+    with _quiet_cli_imports():
+        from climflow import suspicious_days
+
+    return suspicious_days.write_suspicious_days
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the climflow command-line interface."""
     args = _build_parser().parse_args(argv)
-    action = load_config if args.command == "validate" else _load_runner()
+    paths = [args.config]
+    if args.command == "validate":
+        action = load_config
+    elif args.command == "run":
+        action = _load_runner()
+    else:
+        action = _load_checker()
+        paths.append(args.table)
     try:  # boundary: ui
-        result = action(args.config)
+        result = action(*paths)
     except (ValueError, OSError, yaml.YAMLError) as error:
         print(_format_error(error), file=sys.stderr)
         return 1

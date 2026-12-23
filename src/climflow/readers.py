@@ -9,6 +9,7 @@ import xarray as xr
 
 from climflow.config import HOURLY_VARIABLES, InputConfig
 from climflow.quality import (
+    check_temperature_order,
     rename_cell_coordinates,
     standardize_daily_time,
     standardize_discharge,
@@ -207,6 +208,8 @@ def read_dataset(cfg: InputConfig) -> xr.Dataset:
                 variables[key] = standardize_hourly_summary(daily, key, variable.units)
             else:
                 variables[key] = standardize_temperature(daily, key, variable.units)
+        if "tasmax" in variables and "tasmin" in variables:
+            check_temperature_order(variables["tasmax"], variables["tasmin"])
         result = xr.Dataset(variables)
         result.set_close(files.pop_all().close)
         return result

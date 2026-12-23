@@ -298,6 +298,21 @@ def align_exact(
     return first, second
 
 
+def check_temperature_order(tasmax: xr.DataArray, tasmin: xr.DataArray) -> None:
+    """Reject stations or cells where tasmax is below tasmin on most days."""
+    present = tasmax.notnull() & tasmin.notnull()
+    is_swapped = (tasmax < tasmin).sum("time") > present.sum("time") / 2
+    is_swapped = is_swapped.compute()
+    if not is_swapped.any():
+        return
+    text = f"{int(is_swapped.sum())} cells"
+    if is_swapped.dims == ("station",):
+        text = f"stations {', '.join(map(str, tasmax.station.values[is_swapped]))}"
+    raise ValueError(
+        f"tasmax is below tasmin on most days at {text}; are the two swapped?"
+    )
+
+
 def check_reference_coverage(
     pr: xr.DataArray, reference_period: tuple[int, int]
 ) -> None:
