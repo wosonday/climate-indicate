@@ -335,3 +335,17 @@ def test_bad_values_raise(calculate: Yearly, use_dask: bool, bad: float) -> None
 def test_wrong_units_raise(calculate: Yearly) -> None:
     with pytest.raises(ValueError, match="m3 s-1"):
         calculate(_random_flow().assign_attrs(units="mm d-1"))
+
+
+@pytest.mark.parametrize("chunks", [None, 100])
+@pytest.mark.parametrize("dry_flow", [0.0, 1e-13])
+@pytest.mark.parametrize("days", [3, 7, 30])
+def test_flood_leaves_no_trace_in_low_flow(
+    days: int, dry_flow: float, chunks: int | None
+) -> None:
+    q = _series(np.full(730, dry_flow))
+    q[250:330] = np.random.default_rng(0).gamma(0.5, 900.123, 80)
+    if chunks:
+        q = q.chunk(time=chunks)
+    lowest = calculate_q_lowest(q, days=days)[f"q{days}min"]
+    np.testing.assert_allclose(lowest, dry_flow, rtol=1e-12, atol=0)

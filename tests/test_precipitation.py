@@ -157,3 +157,19 @@ def test_non_standard_calendars_leap_year_2004(calendar: str, end_date: str) -> 
     assert np.isfinite(out["rx5day"].values).all()
     assert out["rx5day"].values == pytest.approx([10.0])
     assert out["rx5day"].time.dt.calendar == calendar
+
+
+@pytest.mark.parametrize("chunks", [None, 100])
+@pytest.mark.parametrize("days", [3, 5])
+def test_heavy_rain_leaves_no_trace_in_later_windows(
+    days: int, chunks: int | None
+) -> None:
+    time = xr.date_range("2001-01-01", "2002-12-31", freq="D")
+    rain = np.zeros(time.size)
+    rain[:300] = np.random.default_rng(0).gamma(0.5, 100.123, 300)
+    pr = xr.DataArray(rain, {"time": time}, "time", attrs={"units": "mm d-1"})
+    if chunks:
+        pr = pr.chunk(time=chunks)
+    highest = calculate_rx_nday(pr, days=days)[f"rx{days}day"]
+    assert highest[0] > 0
+    assert highest[1] == 0

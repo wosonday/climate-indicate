@@ -9,6 +9,7 @@ from climflow.indices.common import (
     build_yearly_result,
     calculate_reference_quantile,
     count_run_length,
+    sum_windows,
 )
 from climflow.quality import (
     check_daily_axis,
@@ -37,8 +38,7 @@ def calculate_rx_nday(
     """
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
-    total = pr if days == 1 else pr.rolling(time=days).sum()
-    highest = total.resample(time=freq).max()
+    highest = sum_windows(pr, days).resample(time=freq).max()
     return build_yearly_result(
         {f"rx{days}day": (highest, "mm")}, count_missing_days(pr, freq)
     )
