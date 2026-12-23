@@ -64,7 +64,7 @@ def calculate_dtr(
     freq = get_year_start_freq(year_start_month)
     tasmin, tasmax = align_exact(tasmin, tasmax)
     daily_range = tasmax - tasmin
-    valid_range = daily_range.where(daily_range >= 0)
+    valid_range = daily_range.where(daily_range >= -TEMPERATURE_MARGIN).clip(min=0)
     missing = count_missing_days(valid_range, freq)
     dtr = (
         valid_range.resample(time=freq)

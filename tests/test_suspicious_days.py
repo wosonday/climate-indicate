@@ -9,7 +9,8 @@ import xarray as xr
 import yaml
 
 from climflow.cli import main
-from climflow.quality import check_temperature_order
+from climflow.indices.temperature import calculate_dtr
+from climflow.quality import check_temperature_order, standardize_temperature
 from climflow.suspicious_days import find_suspicious_days
 
 TIME = pd.date_range("1991-01-01", "2000-12-31")
@@ -206,3 +207,20 @@ def test_only_pairs_of_values_count(inverted: int) -> None:
         return
     with pytest.raises(ValueError, match="stations A;"):
         check_temperature_order(tasmax, tasmin)
+
+
+def test_exactly_six_spreads_is_not_far() -> None:
+    tas = _create_constant("2001-01-01", "2002-12-31") - 6.9
+    tas.loc["2001-07-01"] = 16.1  # 16.1 - 13.1 is a little more than 3
+    assert find_suspicious_days(xr.Dataset({"tas": tas})).empty
+    tas.loc["2001-07-01"] = 16.2
+    assert len(find_suspicious_days(xr.Dataset({"tas": tas}))) == 1
+
+
+def test_equal_kelvin_and_celsius_give_zero_range() -> None:
+    series = _create_constant("2001-01-01", "2001-12-31")
+    tasmax = series.copy(data=np.full(series.shape, 20.1)).assign_attrs(units="degC")
+    kelvin = series.copy(data=np.full(series.shape, 293.25)).assign_attrs(units="K")
+    result = calculate_dtr(standardize_temperature(kelvin, "tasmin"), tasmax)
+    assert result.dtr.item() == 0
+    assert result.dtr_missing_days.item() == 0

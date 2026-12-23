@@ -65,7 +65,7 @@ def find_suspicious_days(dataset: xr.Dataset) -> pd.DataFrame:
     for name in names:
         normal, spread = _calculate_normal(table[name])
         rules[f"{name} far from normal"] = (
-            abs(table[name] - normal) > MAX_ROBUST_Z * spread
+            abs(table[name] - normal) > MAX_ROBUST_Z * spread + TEMPERATURE_MARGIN
         )
         rules[f"{name} jump"] = _find_jumps(table[name])
         table[f"{name}_normal"] = normal.round(1)
