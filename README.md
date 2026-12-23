@@ -162,6 +162,7 @@ Quy tắc cho dòng chảy:
 - Ở miền Trung, mùa lũ kéo qua cuối năm dương lịch, nên đặt `year_start_month` theo năm thủy văn.
 
 Quy tắc cho nhiệt độ và độ ẩm:
+- Cách chọn, tìm và dùng `tasmax`, `tasmin`, `tas` cho từng chỉ số: [docs/temperature-indices.md](docs/temperature-indices.md).
 - Năm thiếu quá 15 ngày, hoặc tháng thiếu quá 3 ngày, cho `NaN`. Biến `<chỉ_số>_missing_days` ghi số ngày thiếu.
 - Nhiệt độ ngoài khoảng -90 đến 60 degC, độ ẩm dưới 0 hoặc trên 105% làm chương trình dừng.
 - Ngày có `tasmax` thấp hơn `tasmin` bị coi là thiếu khi tính `dtr`.
