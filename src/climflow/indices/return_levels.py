@@ -69,6 +69,9 @@ def calculate_aep(
     years in period, named by the year they start in, or to all years. Fewer than 20
     valid years give NaN.
     """
+    units = yearly.attrs.get("units")
+    if units not in ("degC", "mm", "m3 s-1"):
+        raise ValueError(f"AEP needs units degC, mm or m3 s-1, got {units!r}")
     if yearly.time.dt.year.to_index().has_duplicates:
         raise ValueError("AEP needs one value a year")
     if period is not None:
@@ -89,11 +92,11 @@ def calculate_aep(
         dask_gufunc_kwargs={"output_sizes": {"aep": len(percent)}},
         output_dtypes=[float],
     )
-    if yearly.attrs.get("units") != "degC":
+    if units != "degC":
         levels = levels.clip(min=0)  # rain and flow
     order = ["aep", *(dim for dim in yearly.dims if dim != "time")]
     levels = levels.assign_coords(aep=("aep", list(percent), {"units": "%"}))
-    levels = levels.transpose(*order).assign_attrs(units=yearly.attrs.get("units"))
+    levels = levels.transpose(*order).assign_attrs(units=units)
     count = yearly.notnull().sum("time").broadcast_like(levels).transpose(*order)
     name = f"aep_{yearly.name}"
     return xr.Dataset(

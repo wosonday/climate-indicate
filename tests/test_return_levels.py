@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+from dask.callbacks import Callback
 from scipy.special import gamma
 from scipy.stats import genextreme
 
@@ -112,14 +113,26 @@ def test_period_limits_the_years() -> None:
 
 def test_two_values_in_a_year_are_rejected() -> None:
     months = pd.date_range("2000-01-01", periods=24, freq="MS")
-    flow = xr.DataArray(np.arange(24.0), {"time": months}, name="q_max")
+    flow = xr.DataArray(
+        np.arange(24.0), {"time": months}, name="q_max", attrs={"units": "m3 s-1"}
+    )
     with pytest.raises(ValueError, match="one value a year"):
         calculate_aep(flow, [5])
+
+
+@pytest.mark.parametrize("units", ["K", "", None])
+def test_unknown_units_are_rejected(units: str | None) -> None:
+    yearly = _create_years(np.full(20, -5.0)).assign_attrs(units=units)
+    with pytest.raises(ValueError, match="needs units"):
+        calculate_aep(yearly, [5], is_lowest=True)
 
 
 def test_dask_gives_the_same_levels() -> None:
     values = np.random.default_rng(5).gumbel(500, 150, (40, 3))
     yearly = _create_years(values[:, 0]).expand_dims(cell=3, axis=1).copy(data=values)
-    lazy = calculate_aep(yearly.chunk(time=7, cell=2), [5, 10])
+    started: list[object] = []
+    with Callback(start=started.append):
+        lazy = calculate_aep(yearly.chunk(time=7, cell=2), [5, 10])
+    assert not started
     assert lazy.aep_q_max.chunks is not None
     xr.testing.assert_allclose(lazy.compute(), calculate_aep(yearly, [5, 10]))
