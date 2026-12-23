@@ -5,6 +5,7 @@ import runpy
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -24,8 +25,9 @@ def test_every_public_name_resolves() -> None:
     assert set(ci.__all__) == set(ci._SOURCES)
     assert all(callable(getattr(ci, name)) for name in ci.__all__)
     assert set(ci.__all__) <= set(dir(ci))
+    unknown = "calculate_nothing"
     with pytest.raises(AttributeError, match="no attribute 'calculate_nothing'"):
-        _ = ci.calculate_nothing  # pyright: ignore[reportAttributeAccessIssue]
+        getattr(ci, unknown)
 
 
 def test_import_is_light_and_first_use_is_quiet() -> None:
@@ -142,9 +144,10 @@ def test_wrong_arguments_are_named(inputs: Path) -> None:
         ci.read_stations(folder, stations, rain=("rain", "mm d-1"))
     with pytest.raises(ValueError, match="Name at least one variable: pr,"):
         ci.read_stations(folder, stations)
-    for wrong in ("tx", ("tx",), ("tx", " "), ("tx", None)):
+    wrong_sources: list[Any] = ["tx", ("tx",), ("tx", " "), ("tx", None)]
+    for wrong in wrong_sources:
         with pytest.raises(ValueError, match=r"tasmax: expected \(column, units\)"):
-            ci.read_stations(folder, stations, tasmax=wrong)  # pyright: ignore[reportArgumentType]
+            ci.read_stations(folder, stations, tasmax=wrong)
     with pytest.raises(NotADirectoryError, match="folder: no such folder"):
         ci.read_stations(stations, folder, tasmax=("tx", "K"))
     with pytest.raises(ValueError, match=r"007\.csv: missing column 'tmax'"):
