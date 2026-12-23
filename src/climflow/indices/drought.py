@@ -159,7 +159,7 @@ def _summarize_drought(index: xr.DataArray, year_start_month: int) -> xr.Dataset
             for key, level in DROUGHT_LEVELS.items()
         },
         "longest": (count_run_length(is_dry).resample(time=freq).max(), "months"),
-        "severity": (-index.where(is_dry).resample(time=freq).sum(), "1"),
+        "severity": ((-index).where(is_dry).resample(time=freq).sum(), "1"),
         "lowest": (index.resample(time=freq).min(), "1"),
     }
     result = xr.Dataset(
