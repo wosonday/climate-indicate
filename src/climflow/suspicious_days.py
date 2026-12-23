@@ -23,21 +23,19 @@ def _calculate_normal(da: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
     # Number the days as in a leap year, so that a date has one number in all years.
     day = da.time.dt.dayofyear
     day = day + ((day > 59) & ~da.time.dt.is_leap_year)
-    normals: list[xr.DataArray] = []
-    spreads: list[xr.DataArray] = []
-    for number in range(1, 367):
-        distance = abs(day - number)
-        near = da[(np.minimum(distance, 366 - distance) <= WINDOW_DAYS).values]
-        near = near.where(near.notnull().sum("time") >= MIN_WINDOW_VALUES)
-        normal = near.median("time")
-        normals.append(normal)
-        spreads.append(1.4826 * abs(near - normal).median("time"))
-    days = pd.Index(range(1, 367), name="dayofyear")
-    normal, spread = (
-        xr.concat(parts, days).sel(dayofyear=day).drop_vars("dayofyear")
-        for parts in (normals, spreads)
-    )
-    return normal, spread.clip(min=_MIN_SPREAD)
+    number = day.values
+    values = da.values
+    normal, spread = np.full((2, 366, *values.shape[1:]), np.nan)
+    for i in range(366):
+        distance = abs(number - (i + 1))
+        near = values[np.minimum(distance, 366 - distance) <= WINDOW_DAYS]
+        has_enough = np.isfinite(near).sum(axis=0) >= MIN_WINDOW_VALUES
+        near = near[:, has_enough]
+        normal[i, has_enough] = np.nanmedian(near, axis=0)
+        deviation = abs(near - normal[i, has_enough])
+        spread[i, has_enough] = 1.4826 * np.nanmedian(deviation, axis=0)
+    spread = spread.clip(min=_MIN_SPREAD)
+    return da.copy(data=normal[number - 1]), da.copy(data=spread[number - 1])
 
 
 def _find_jumps(da: xr.DataArray) -> xr.DataArray:
