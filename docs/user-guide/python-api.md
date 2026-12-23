@@ -26,6 +26,13 @@ data = ci.read_stations(
 )
 ```
 
+Với nhiệt độ của trạm, nên xem các ngày đáng ngờ trước khi tính chỉ số. Hàm trả về một bảng pandas và không sửa số liệu; cách đọc bảng: [temperature-indices.md](../temperature-indices.md#6-tìm-ngày-đáng-ngờ-trước-khi-dùng-kết-quả).
+
+```python
+doubtful = ci.find_suspicious_days(data)
+print(doubtful)
+```
+
 ## Gọi hàm và lưu kết quả
 
 ```python

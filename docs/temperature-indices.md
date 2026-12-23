@@ -162,9 +162,7 @@ Kết quả của `DEMO1`, năm 2004:
 Khi đọc, chương trình chỉ chặn từng giá trị khi nhiệt độ ngoài khoảng −90 đến 60 °C. Một giá trị sai nằm trong khoảng này vẫn lọt qua và làm hỏng chỉ số cực trị. Hàm sau liệt kê các ngày đáng ngờ và không sửa số liệu:
 
 ```python
-from climate_indicate.suspicious_days import find_suspicious_days
-
-days = find_suspicious_days(data)     # a pandas DataFrame
+days = ci.find_suspicious_days(data)     # a pandas DataFrame
 print(days[["station", "time", "reason"]])
 ```
 

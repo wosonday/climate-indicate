@@ -1,7 +1,8 @@
 """Climate indices from station CSV and gridded data.
 
 Read data with read_stations, read_station_table or read_netcdf, then pass its
-variables to the calculate_* functions.
+variables to the calculate_* functions. find_suspicious_days lists station
+temperatures to look at first.
 """
 
 import logging
@@ -71,6 +72,7 @@ if TYPE_CHECKING:
         read_station_table,
         read_stations,
     )
+    from climate_indicate.suspicious_days import find_suspicious_days
 
 __all__ = [
     "calculate_aep",
@@ -107,6 +109,7 @@ __all__ = [
     "calculate_tropical_nights",
     "calculate_vpd",
     "calculate_wsdi",
+    "find_suspicious_days",
     "read_netcdf",
     "read_station_table",
     "read_stations",
@@ -178,6 +181,7 @@ _MODULES = {
         "read_station_table",
         "read_stations",
     ),
+    "suspicious_days": ("find_suspicious_days",),
 }
 _SOURCES = {name: module for module, names in _MODULES.items() for name in names}
 
