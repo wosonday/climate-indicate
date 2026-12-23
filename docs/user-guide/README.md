@@ -1,19 +1,19 @@
 # Hướng dẫn sử dụng climate-indicate
 
-`climate-indicate` tính các chỉ số mưa, nhiệt độ, độ ẩm, hạn và dòng chảy từ số liệu **ngày**, bằng một tệp YAML và một lệnh, hoặc từ Python.
+`climate-indicate` tính các chỉ số mưa, nhiệt độ, độ ẩm, hạn và dòng chảy từ số liệu **ngày**. Cách dùng chính là gọi từ Python: đọc số liệu, gọi hàm, nhận về `xarray.Dataset`.
 
 | Bạn cần | Đọc |
 |---|---|
-| Chạy lệnh, đọc tệp kết quả, xử lý lỗi | [cli.md](cli.md) |
-| Chuẩn bị số liệu, đơn vị, viết tệp YAML | [input-data-and-conventions.md](input-data-and-conventions.md) |
-| Tra công thức, đơn vị, mặc định của từng chỉ số | [indices.md](indices.md) |
-| Gọi hàm từ Python | [python-api.md](python-api.md) |
+| Đọc số liệu, gọi hàm, lưu kết quả | [python-api.md](python-api.md) |
+| Chuẩn bị tệp số liệu, đơn vị, xử lý lỗi số liệu | [input-data-and-conventions.md](input-data-and-conventions.md) |
+| Tra công thức, hàm, đơn vị của từng chỉ số | [indices.md](indices.md) |
 | Chọn Tmax, Tmin, tìm ngày sai trong số liệu trạm | [../temperature-indices.md](../temperature-indices.md) |
 | Chạy với kịch bản biến đổi khí hậu | [../climate-scenarios.md](../climate-scenarios.md) |
+| Chạy bằng tệp YAML và dòng lệnh | [yaml-and-cli.md](yaml-and-cli.md) |
 
 ## Chạy thử trong vài phút
 
-Cài đặt theo [README.md](../../README.md), rồi lưu đoạn sau thành `make_example.py`. Nó tạo 32 năm số liệu giả cho hai trạm.
+Cài đặt theo [README.md](../../README.md). Đoạn đầu tạo 32 năm số liệu giả cho hai trạm: mỗi trạm một tệp trong `weather/`, và danh sách trạm `stations.csv`.
 
 ```python
 from pathlib import Path
@@ -40,35 +40,36 @@ pd.DataFrame(
 ).to_csv("stations.csv", index=False)
 ```
 
-Lưu cấu hình thành `config.yaml` ở cùng thư mục:
+Đọc số liệu. Với mỗi biến, ghi tên cột trong tệp và đơn vị của nó:
 
-```yaml
-input:
-  format: csv
-  path: weather/
-  metadata: stations.csv
-  variables:
-    pr: {name: rain, units: mm d-1}
-    tasmax: {name: tmax, units: degC}
-    tasmin: {name: tmin, units: degC}
-reference_period: [1981, 2010]
-indices:
-  - id: rx5day
-  - id: spi
-    scales: [1, 3]
-  - id: hot_days
-    threshold: 35
-  - id: aep_rx1day
-    percent: [5, 10]
-output: {path: results/}
+```python
+import climate_indicate as ci
+
+data = ci.read_stations(
+    "weather/",
+    "stations.csv",
+    pr=("rain", "mm d-1"),
+    tasmax=("tmax", "degC"),
+    tasmin=("tmin", "degC"),
+)
+print(data)
 ```
 
-Chạy:
+Tính chỉ số, xem dạng bảng và lưu ra tệp:
 
-```bash
-uv run python make_example.py
-uv run climate-indicate validate config.yaml
-uv run climate-indicate run config.yaml
+```python
+rx5day = ci.calculate_rx_nday(data["pr"], days=5)
+hot_days = ci.calculate_hot_days(data["tasmax"], threshold=35)
+spi = ci.calculate_spi(data["pr"], [1, 3], (1981, 2010))
+
+print(rx5day["rx5day"].to_pandas().head())     # years down, stations across
+rx5day.to_dataframe().to_csv("rx5day.csv")
+spi.to_netcdf("spi.nc")
 ```
 
-Kết quả nằm trong `results/`: `rx5day.csv`, `spi.csv`, `hot_days.csv`, `aep_rx1day.csv` và `manifest.json`.
+Từ trị số năm, tính trị số theo xác suất năm (AEP):
+
+```python
+levels = ci.calculate_aep(rx5day["rx5day"], [5, 10])
+print(levels["aep_rx5day"].to_pandas())
+```

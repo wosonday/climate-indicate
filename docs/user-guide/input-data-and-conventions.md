@@ -1,12 +1,12 @@
-# Số liệu đầu vào và tệp YAML
+# Số liệu đầu vào
 
-[Mục lục](README.md) · [Dòng lệnh](cli.md) · [Chỉ số](indices.md) · [Python](python-api.md)
+[Mục lục](README.md) · [Python](python-api.md) · [Chỉ số](indices.md) · [YAML và dòng lệnh](yaml-and-cli.md)
 
 ## Biến và đơn vị
 
-Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, dùng làm khóa trong `input.variables`.
+Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, dùng làm tên tham số khi đọc, như `pr=("rain", "mm d-1")`.
 
-| Khóa | Đại lượng | Đơn vị sau khi đọc | Giá trị làm chương trình dừng |
+| Tên | Đại lượng | Đơn vị sau khi đọc | Giá trị làm chương trình dừng |
 |---|---|---|---|
 | `pr` | Mưa ngày | mm/ngày | dưới -0,01 hoặc vô hạn |
 | `tasmax`, `tasmin`, `tas` | Nhiệt độ cao nhất, thấp nhất, trung bình ngày | °C | ngoài -90 đến 60 |
@@ -17,7 +17,7 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 
 - Đơn vị khác được đổi tự động, ví dụ `K` sang °C hoặc `kg m-2 s-1` sang mm/ngày. Thiếu đơn vị thì chương trình dừng.
 - Mưa từ -0,01 đến 0 được đặt thành 0. Độ ẩm từ 100 đến 105% được đặt thành 100%.
-- Độ ẩm ghi `%` mà không giá trị nào vượt 1,5 làm chương trình dừng, vì có lẽ là tỷ số 0–1. Khi đó khai báo `units: "1"`.
+- Độ ẩm ghi `%` mà không giá trị nào vượt 1,5 làm chương trình dừng, vì có lẽ là tỷ số 0–1. Khi đó khai báo đơn vị `"1"`.
 - Trạm hoặc ô có `tasmax` thấp hơn `tasmin` ở hơn nửa số ngày làm chương trình dừng.
 - Ngày thiếu luôn là `NaN`, không bao giờ là 0. Ngày vắng mặt trong tệp cũng là ngày thiếu.
 - Ngày trùng nhau hoặc số liệu không theo ngày làm chương trình dừng.
@@ -26,56 +26,58 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 
 Mỗi trạm một tệp `<id>.csv`, mã hóa UTF-8, có cột `date` (`YYYY-MM-DD` hoặc `YYYYMMDD`) và một cột cho mỗi biến. Giá trị thiếu để trống hoặc ghi `NA`.
 
-Tệp `metadata` liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
+Danh sách trạm là một tệp CSV khác, liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
 
-```yaml
-input:
-  format: csv
-  path: weather/
-  metadata: stations.csv
-  variables:
-    pr: {name: rain, units: mm d-1}   # name: column in the files
+```python
+import climate_indicate as ci
+
+data = ci.read_stations("weather/", "stations.csv", pr=("rain", "mm d-1"))
 ```
+
+CSV không ghi đơn vị, nên luôn phải khai báo. Mọi trạm dùng chung tên cột.
 
 ## Trạm: một tệp CSV cho mọi trạm
 
-Khi `path` là một tệp `.csv`, mỗi cột ngoài `date` là một trạm và cả tệp chỉ chứa một biến. `name` bắt buộc có nhưng không được dùng. `metadata` là tùy chọn; nếu có, chỉ những trạm trong danh sách được đọc.
+Mỗi cột ngoài `date` là một trạm, và cả tệp chỉ chứa một biến:
 
-```yaml
-input:
-  format: csv
-  path: daily_streamflow.csv         # date,Q_BA_0001,Q_BA_0003
-  variables:
-    q: {name: q, units: m3 s-1}
+```text
+date,Q_BA_0001,Q_BA_0003
+2001-01-01,12.5,30.1
 ```
+
+```python
+flow = ci.read_station_table("daily_streamflow.csv", "q", "m3 s-1")
+```
+
+Tham số `stations` là tùy chọn. Khi có, kết quả có thêm tọa độ và chỉ những trạm trong danh sách được đọc.
 
 ## Lưới: NetCDF
 
-Mọi biến trong một tệp (`input.path`) hoặc mỗi biến một tệp (`path` của biến). Các biến phải cùng ngày và cùng ô. Lịch của tệp (`noleap`, `360_day`) được giữ nguyên.
+Mọi biến trong một tệp, hoặc mỗi biến một tệp. Các biến phải cùng ngày và cùng ô. Lịch của tệp (`noleap`, `360_day`) được giữ nguyên.
 
-```yaml
-input:
-  format: netcdf
-  variables:
-    tasmax: {name: tasmax, path: tasmax_day.nc}
-    tasmin: {name: tasmin, path: tasmin_day.nc}
+```python
+with ci.read_netcdf("humidity.nc", tas="t2m", hurs="rh") as grid:
+    vpd = ci.calculate_vpd(grid["tas"], grid["hurs"]).load()
+
+files = {"tasmax": "tasmax_day.nc", "tasmin": "tasmin_day.nc"}
+with ci.read_netcdf(files, tasmax="tasmax", tasmin=("tasmin", "K")) as grid:
+    dtr = ci.calculate_dtr(grid["tasmin"], grid["tasmax"]).load()
 ```
 
-`units` trong YAML chỉ cần khi tệp không ghi đơn vị hoặc ghi giá trị giữ chỗ. Nếu cả hai đều có mà khác nhau, chương trình dừng.
+Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn vị hoặc ghi giá trị giữ chỗ. Nếu cả hai đều có mà khác nhau, chương trình dừng.
 
-## Các khóa của tệp YAML
+## Lỗi thường gặp
 
-| Khóa | Bắt buộc | Nghĩa |
-|---|---|---|
-| `input` | có | Như trên |
-| `indices` | có | Danh sách `id` và tùy chọn, xem [indices.md](indices.md). Mỗi `id` một lần |
-| `output.path` | có | Thư mục kết quả |
-| `year_start_month` | không, mặc định 1 | Tháng đầu của năm tính toán, 1–12. Ở miền Trung, mùa lũ kéo qua cuối năm dương lịch, nên dùng năm thủy văn |
-| `reference_period` | với chỉ số cần thời kỳ tham chiếu | `[năm đầu, năm cuối]`, ít nhất 30 năm |
-
-- Đường dẫn tương đối tính từ thư mục chứa tệp YAML.
-- Khóa lạ hoặc khóa lặp lại là lỗi.
-- Khi có `reference_period`, số liệu phải phủ từ ngày đầu đến ngày cuối của thời kỳ đó, kể cả khi không chỉ số nào dùng tới.
+| Thông báo chứa | Cách xử lý |
+|---|---|
+| `Unknown variable` | Tên biến phải là một trong bảng trên, như `pr`, không phải tên cột |
+| `expected (column, units)` | Ghi cả tên cột và đơn vị: `pr=("rain", "mm d-1")` |
+| `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp |
+| `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, hoặc sửa đơn vị viết sai |
+| `outside`, `negative precipitation` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`; để ô trống hoặc `NA` |
+| `are the two swapped?` | `tasmax` và `tasmin` có thể bị khai báo ngược |
+| `rows have more fields than the header` | Tệp CSV có dấu phẩy thập phân hoặc thừa cột |
+| `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |
 
 ## Độ ẩm từ ERA5-Land
 
@@ -90,13 +92,16 @@ uv run --script scripts/fetch_era5_humidity.py LUOI.nc TEN_BIEN data/era5 1980 2
 
 Dùng tệp này cho cả hai cách tính (từ trung bình ngày và từ số liệu giờ):
 
-```yaml
-input:
-  format: netcdf
-  path: data/era5/era5_land_daily_1980_2014.nc
-  variables:
-    tas: {name: tas}
-    hurs: {name: hurs}
-    vpd_hourly: {name: vpd}
-    heat_index_hourly: {name: heat_index}
+```python
+grid = ci.read_netcdf(
+    "data/era5/era5_land_daily_1980_2014.nc",
+    tas="tas",
+    hurs="hurs",
+    vpd_hourly="vpd",
+    heat_index_hourly="heat_index",
+)
+vpd = ci.calculate_vpd(grid["tas"], grid["hurs"], grid["vpd_hourly"])
+heat = ci.calculate_heat_index(
+    grid["tas"], grid["hurs"], heat_index_hourly=grid["heat_index_hourly"]
+)
 ```
