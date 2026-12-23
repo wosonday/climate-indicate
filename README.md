@@ -216,6 +216,8 @@ uv run climflow run config.yaml
 
 Khi chạy thành công, lệnh trả về mã `0` và in ra đường dẫn tới tệp `manifest.json`. Nếu thư mục đầu ra đã tồn tại và có sẵn tệp bên trong, `climflow` sẽ dừng lại và báo lỗi để tránh ghi đè kết quả cũ; nếu quá trình chạy gặp lỗi, thư mục đầu ra sẽ không chứa kết quả dở dang.
 
+Chạy với kịch bản biến đổi khí hậu: [docs/climate-scenarios.md](docs/climate-scenarios.md).
+
 ## Tệp kết quả đầu ra
 
 Trong thư mục `output.path`:
