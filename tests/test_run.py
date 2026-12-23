@@ -14,6 +14,7 @@ import pytest
 import xarray as xr
 import yaml
 
+from climflow import runner
 from climflow.cli import main
 from climflow.runner import run
 
@@ -294,7 +295,7 @@ def test_failed_run_leaves_no_results(
     def _fail_spi(*_args: Any, **_kwargs: Any) -> xr.Dataset:
         raise ValueError("simulated spi failure")
 
-    monkeypatch.setattr("climflow.runner.calculate_spi", _fail_spi)
+    monkeypatch.setitem(runner._INDICES, "spi", _fail_spi)
 
     cfg_path = _write_yaml(
         tmp_path / "config.yaml",

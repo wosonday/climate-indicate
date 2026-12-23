@@ -88,28 +88,29 @@ INDEX_VARIABLES: dict[str, tuple[str, ...]] = {
 # Daily values made from hourly data. They add columns next to the main result.
 HOURLY_VARIABLES = {"vpd": "vpd_hourly", "heat_index": "heat_index_hourly"}
 
-
-_NEEDS_REFERENCE = {
+NEEDS_REFERENCE = {
     *("spi", "sri", "spi_drought", "sri_drought"),
     *("tx90p", "tn10p", "tx10p", "tn90p", "wsdi", "csdi"),
     *("r95p", "r99p", "high_flow", "low_flow"),
 }
 
 
-class VariableConfig(BaseModel):
-    """Source column or NetCDF variable and optional overrides."""
+class _StrictModel(BaseModel):
+    """Reject unknown keys."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+class VariableConfig(_StrictModel):
+    """Source column or NetCDF variable and optional overrides."""
 
     name: str
     units: str | None = None
     path: Path | None = None
 
 
-class InputConfig(BaseModel):
+class InputConfig(_StrictModel):
     """Input dataset configuration."""
-
-    model_config = ConfigDict(extra="forbid")
 
     format: Literal["csv", "netcdf"]
     path: Path | None = None
@@ -146,18 +147,8 @@ class InputConfig(BaseModel):
         return self
 
 
-class Rx5dayConfig(BaseModel):
-    """Configuration for the Rx5day precipitation index."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: Literal["rx5day"]
-
-
-class SpiConfig(BaseModel):
+class SpiConfig(_StrictModel):
     """Configuration for the standardized precipitation or runoff index."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: Literal["spi", "sri"]
     scales: list[SpiScale] = Field(min_length=1)
@@ -169,63 +160,38 @@ class SpiConfig(BaseModel):
         return self
 
 
-class SimpleIndexConfig(BaseModel):
+class SimpleIndexConfig(_StrictModel):
     """Indices without options."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: (
         Literal["txx", "tnn", "dtr", "tx90p", "tn10p", "hurs_mean", "vpd"]
         | Literal["q_mean", "q_max", "q7min", "q95", "bfi"]
-        | Literal["rx1day", "rx3day", "prcptot", "sdii", "cdd", "cwd", "r95p", "r99p"]
+        | Literal["rx1day", "rx3day", "rx5day", "prcptot", "sdii", "cdd", "cwd"]
+        | Literal["r95p", "r99p"]
         | Literal["txn", "tnx", "tx10p", "tn90p", "wsdi", "csdi"]
         | Literal["q_min", "q30min", "q3max", "q7max", "q5", "q10", "q90", "flashiness"]
     )
 
 
-class HotDaysConfig(BaseModel):
-    """Threshold for counting hot days in degC."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: Literal["hot_days"]
-    threshold: FiniteFloat = 35.0
-
-
-class HeatIndexConfig(BaseModel):
-    """Heat index threshold in degC."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: Literal["heat_index"]
-    threshold: FiniteFloat = 41.0
+_DEFAULT_THRESHOLDS = {
+    "hot_days": 35.0,
+    "hot_spell": 35.0,
+    "heat_index": 41.0,
+    "cold_days": 15.0,
+    "tropical_nights": 20.0,
+}
 
 
-class HotSpellConfig(BaseModel):
-    """Threshold for the longest hot spell in degC."""
+class ThresholdConfig(_StrictModel):
+    """Temperature threshold in degC; each index has its own default."""
 
-    model_config = ConfigDict(extra="forbid")
+    id: Literal["hot_days", "hot_spell", "heat_index", "cold_days", "tropical_nights"]
+    threshold: FiniteFloat
 
-    id: Literal["hot_spell"]
-    threshold: FiniteFloat = 35.0
-
-
-class ColdDaysConfig(BaseModel):
-    """Threshold for daily mean temperature on cold days in degC."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: Literal["cold_days"]
-    threshold: FiniteFloat = 15.0
-
-
-class TropicalNightsConfig(BaseModel):
-    """Threshold for warm nights in degC."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: Literal["tropical_nights"]
-    threshold: FiniteFloat = 20.0
+    @model_validator(mode="before")
+    @classmethod
+    def _set_default(cls, data: dict[str, Any]) -> dict[str, Any]:
+        return {"threshold": _DEFAULT_THRESHOLDS[data["id"]], **data}
 
 
 ExceedancePercent = Annotated[FiniteFloat, Field(gt=0, lt=100)]
@@ -237,10 +203,8 @@ def _check_increasing(values: list[float]) -> list[float]:
     return values
 
 
-class RainDaysConfig(BaseModel):
+class RainDaysConfig(_StrictModel):
     """Daily rainfall thresholds in mm."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: Literal["rain_days"]
     thresholds: Annotated[
@@ -248,19 +212,15 @@ class RainDaysConfig(BaseModel):
     ] = Field(default=[10, 20, 50, 100], min_length=1)
 
 
-class DroughtConfig(BaseModel):
+class DroughtConfig(_StrictModel):
     """Accumulation scale in months for the yearly drought summary."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: Literal["spi_drought", "sri_drought"]
     scale: SpiScale = 3
 
 
-class FlowEventsConfig(BaseModel):
+class FlowEventsConfig(_StrictModel):
     """Percentage of reference days on which the threshold flow is exceeded."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: Literal["high_flow", "low_flow"]
     exceedance: ExceedancePercent | None = None
@@ -272,10 +232,8 @@ class FlowEventsConfig(BaseModel):
         return self
 
 
-class AepConfig(BaseModel):
+class AepConfig(_StrictModel):
     """Annual exceedance probabilities in percent and the years to fit."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: (
         Literal["aep_rx1day", "aep_rx3day", "aep_rx5day", "aep_txx", "aep_tnn"]
@@ -293,10 +251,8 @@ class AepConfig(BaseModel):
         return self
 
 
-class FlowDurationConfig(BaseModel):
+class FlowDurationConfig(_StrictModel):
     """Percentages of time for the flow duration curve."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: Literal["flow_duration"]
     exceedance: Annotated[
@@ -305,35 +261,26 @@ class FlowDurationConfig(BaseModel):
 
 
 IndexConfig = Annotated[
-    Rx5dayConfig
+    SimpleIndexConfig
+    | ThresholdConfig
     | SpiConfig
-    | SimpleIndexConfig
-    | HotDaysConfig
-    | HeatIndexConfig
-    | FlowDurationConfig
-    | HotSpellConfig
-    | ColdDaysConfig
-    | TropicalNightsConfig
-    | RainDaysConfig
     | DroughtConfig
+    | RainDaysConfig
+    | FlowDurationConfig
     | FlowEventsConfig
     | AepConfig,
     Field(discriminator="id"),
 ]
 
 
-class OutputConfig(BaseModel):
+class OutputConfig(_StrictModel):
     """Output directory configuration."""
-
-    model_config = ConfigDict(extra="forbid")
 
     path: Path
 
 
-class RunConfig(BaseModel):
+class RunConfig(_StrictModel):
     """Top-level configuration for a climflow run."""
-
-    model_config = ConfigDict(extra="forbid")
 
     input: InputConfig
     year_start_month: StrictInt = Field(default=1, ge=1, le=12)
@@ -358,7 +305,7 @@ class RunConfig(BaseModel):
                     raise ValueError(
                         f"Index {index_id!r} requires variable {variable!r}."
                     )
-            if index_id in _NEEDS_REFERENCE and self.reference_period is None:
+            if index_id in NEEDS_REFERENCE and self.reference_period is None:
                 raise ValueError(f"Index {index_id!r} requires 'reference_period'.")
         return self
 
