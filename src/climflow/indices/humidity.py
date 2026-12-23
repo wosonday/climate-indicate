@@ -3,6 +3,7 @@
 import xarray as xr
 from xclim import compute
 
+from climflow.indices.common import MAX_MISSING_DAYS_PER_YEAR
 from climflow.quality import (
     align_exact,
     check_daily_axis,
@@ -15,7 +16,6 @@ from climflow.quality import (
 )
 
 MAX_MONTHLY_MISSING_DAYS = 3
-MAX_YEARLY_MISSING_DAYS = 15
 
 
 def _prepare_temperature_humidity(
@@ -35,21 +35,21 @@ def _count_pair_missing_days(
     return count_missing_days(tas.where(hurs.notnull()), freq)
 
 
-def _calculate_monthly_vpd(
-    daily_vpd: xr.DataArray, missing: xr.DataArray
+def _calculate_monthly_mean(
+    daily: xr.DataArray, missing: xr.DataArray, units: str
 ) -> xr.DataArray:
     return (
-        daily_vpd.resample(time="MS")
+        daily.resample(time="MS")
         .mean()
         .where(missing <= MAX_MONTHLY_MISSING_DAYS)
-        .assign_attrs(units="kPa")
+        .assign_attrs(units=units)
     )
 
 
 def _summarize_heat_index(
     daily: xr.DataArray, missing: xr.DataArray, threshold: float, freq: str, prefix: str
 ) -> xr.Dataset:
-    valid_year = missing <= MAX_YEARLY_MISSING_DAYS
+    valid_year = missing <= MAX_MISSING_DAYS_PER_YEAR
     highest = daily.resample(time=freq).max().where(valid_year)
     days = (daily >= threshold).resample(time=freq).sum().where(valid_year)
     return xr.Dataset(
@@ -67,15 +67,9 @@ def calculate_hurs_mean(hurs: xr.DataArray) -> xr.Dataset:
     check_units(hurs, "%")
     hurs = validate_humidity_values(hurs)
     missing_days = count_missing_days(hurs, "MS")
-    hurs_mean = (
-        hurs.resample(time="MS")
-        .mean()
-        .where(missing_days <= MAX_MONTHLY_MISSING_DAYS)
-        .assign_attrs(units="%")
-    )
     return xr.Dataset(
         {
-            "hurs_mean": hurs_mean,
+            "hurs_mean": _calculate_monthly_mean(hurs, missing_days, "%"),
             "hurs_mean_missing_days": missing_days,
         }
     )
@@ -94,14 +88,14 @@ def calculate_vpd(
     daily_vpd = compute.vapor_pressure_deficit(tas, hurs) / 1000.0
     result = xr.Dataset(
         {
-            "vpd": _calculate_monthly_vpd(daily_vpd, missing_days),
+            "vpd": _calculate_monthly_mean(daily_vpd, missing_days, "kPa"),
             "vpd_missing_days": missing_days,
         }
     )
     if vpd_hourly is not None:
         _, hourly = align_exact(tas, validate_hourly_summary(vpd_hourly, "vpd_hourly"))
         hourly_missing = count_missing_days(hourly, "MS")
-        result["vpd_hourly"] = _calculate_monthly_vpd(hourly, hourly_missing)
+        result["vpd_hourly"] = _calculate_monthly_mean(hourly, hourly_missing, "kPa")
         result["vpd_hourly_missing_days"] = hourly_missing
     return result
 

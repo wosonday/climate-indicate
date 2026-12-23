@@ -8,7 +8,6 @@ import xarray as xr
 from xclim.core.calendar import percentile_doy
 
 from climflow.indices.common import (
-    MAX_MISSING_DAYS_PER_YEAR,
     build_yearly_result,
     count_run_length,
     find_long_runs,
@@ -66,13 +65,8 @@ def calculate_dtr(
     daily_range = tasmax - tasmin
     valid_range = daily_range.where(daily_range >= -TEMPERATURE_MARGIN).clip(min=0)
     missing = count_missing_days(valid_range, freq)
-    dtr = (
-        valid_range.resample(time=freq)
-        .mean()
-        .where(missing <= MAX_MISSING_DAYS_PER_YEAR)
-        .assign_attrs(units="degC")
-    )
-    return xr.Dataset({"dtr": dtr, "dtr_missing_days": missing})
+    dtr = valid_range.resample(time=freq).mean()
+    return build_yearly_result({"dtr": (dtr, "degC")}, missing)
 
 
 def calculate_hot_days(
@@ -81,15 +75,10 @@ def calculate_hot_days(
     """Compute annual count of days with tasmax at or above threshold."""
     tasmax = _prepare_temperature(tasmax)
     freq = get_year_start_freq(year_start_month)
-    missing = count_missing_days(tasmax, freq)
-    hot_days = (
-        (tasmax >= threshold - TEMPERATURE_MARGIN)
-        .resample(time=freq)
-        .sum()
-        .where(missing <= MAX_MISSING_DAYS_PER_YEAR)
-        .assign_attrs(units="d")
+    days = (tasmax >= threshold - TEMPERATURE_MARGIN).resample(time=freq).sum()
+    return build_yearly_result(
+        {"hot_days": (days, "d")}, count_missing_days(tasmax, freq)
     )
-    return xr.Dataset({"hot_days": hot_days, "hot_days_missing_days": missing})
 
 
 def _calculate_block_threshold(

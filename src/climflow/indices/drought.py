@@ -7,7 +7,11 @@ import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 
-from climflow.indices.common import count_run_length
+from climflow.indices.common import (
+    MIN_REFERENCE_SHARE,
+    count_run_length,
+    gather_time,
+)
 from climflow.quality import (
     calculate_valid_fraction,
     check_daily_axis,
@@ -46,7 +50,7 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
     per calendar month, NaN where the accumulation is incomplete.
     Column 0 is January and column 11 is December.
     """
-    too_few_years = np.isfinite(reference_totals).mean(axis=0) < 0.8
+    too_few_years = np.isfinite(reference_totals).mean(axis=0) < MIN_REFERENCE_SHARE
     never_wet = ~(reference_totals > 0).any(axis=0)
     return too_few_years | never_wet
 
@@ -112,10 +116,7 @@ def _standardize(
             use_cftime=isinstance(daily.indexes["time"], xr.CFTimeIndex),
         )
         totals = totals.reindex(time=months_from_january)
-    if totals.chunks is not None:
-        totals = totals.chunk(
-            {dim: -1 if dim == "time" else "auto" for dim in totals.dims}
-        )
+    totals = gather_time(totals)
 
     days = fraction.time.dt.days_in_month
     valid_days = (fraction * days).round()
