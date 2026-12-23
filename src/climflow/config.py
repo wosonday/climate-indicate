@@ -1,5 +1,6 @@
 """Run configuration schema and YAML loader."""
 
+from collections.abc import Hashable
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -373,6 +374,9 @@ class _UniqueKeyLoader(yaml.SafeLoader):
         mapping: dict[Any, Any] = {}
         for key_node, value_node in node.value:
             key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, Hashable):
+                line = key_node.start_mark.line + 1
+                raise ValueError(f"YAML key on line {line} must be a single value.")
             if key in mapping:
                 raise ValueError(f"Duplicate YAML key: {key}")
             mapping[key] = self.construct_object(value_node, deep=deep)
