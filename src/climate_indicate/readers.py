@@ -1,13 +1,16 @@
 """Read station CSV and gridded NetCDF variables as daily datasets."""
 
+from collections.abc import Mapping
 from contextlib import ExitStack
+from os import PathLike
 from pathlib import Path
+from typing import get_args
 
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from climate_indicate.config import HOURLY_VARIABLES, InputConfig
+from climate_indicate.config import HOURLY_VARIABLES, InputConfig, VariableName
 from climate_indicate.quality import (
     check_temperature_order,
     rename_cell_coordinates,
@@ -128,23 +131,11 @@ def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarr
     return ids.to_list(), coordinates
 
 
-def _read_csv(cfg: InputConfig) -> xr.Dataset:
-    if cfg.path is None:
-        raise ValueError("CSV input requires 'path'")
-    coordinates: dict[str, tuple[str, np.ndarray]] = {}
-    if cfg.metadata is not None:
-        ids, coordinates = _read_metadata(cfg.metadata)
-    else:
-        ids = _read_station_columns(cfg.path)
-    if cfg.has_station_columns:
-        _read_station_columns(cfg.path)  # rejects duplicate columns
-        (key,) = cfg.variables
-        data = {key: _read_days(cfg.path, tuple(ids))}
-    else:
-        names = tuple(variable.name for variable in cfg.variables.values())
-        stations = [_read_days(cfg.path / f"{sid}.csv", names) for sid in ids]
-        table = pd.concat(stations, axis=1, sort=False)
-        data = {key: table[[v.name]] for key, v in cfg.variables.items()}
+def _build_station_dataset(
+    data: Mapping[str, pd.DataFrame],
+    ids: list[str],
+    coordinates: dict[str, tuple[str, np.ndarray]],
+) -> xr.Dataset:
     return xr.Dataset(
         {key: (("time", "station"), table.to_numpy()) for key, table in data.items()},
         coords={
@@ -155,23 +146,52 @@ def _read_csv(cfg: InputConfig) -> xr.Dataset:
     )
 
 
-def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
+def _read_station_folder(
+    folder: Path, metadata: Path, columns: Mapping[str, str]
+) -> xr.Dataset:
+    """Read one CSV per station; columns maps each variable to its column."""
+    ids, coordinates = _read_metadata(metadata)
+    names = tuple(columns.values())
+    stations = [_read_days(folder / f"{sid}.csv", names) for sid in ids]
+    table = pd.concat(stations, axis=1, sort=False)
+    data = {key: table[[name]] for key, name in columns.items()}
+    return _build_station_dataset(data, ids, coordinates)
+
+
+def _read_station_columns_file(
+    path: Path, metadata: Path | None, key: str
+) -> xr.Dataset:
+    """Read one variable from a CSV with a column per station."""
+    ids = _read_station_columns(path)  # rejects duplicate columns
+    coordinates: dict[str, tuple[str, np.ndarray]] = {}
+    if metadata is not None:
+        columns = ids
+        ids, coordinates = _read_metadata(metadata)
+        for station in ids:
+            if station not in columns:
+                raise ValueError(f"{path.name}: no column for station {station!r}")
+    return _build_station_dataset(
+        {key: _read_days(path, tuple(ids))}, ids, coordinates
+    )
+
+
+def _open_netcdf(
+    variables: Mapping[str, tuple[Path, str]], files: ExitStack
+) -> xr.Dataset:
+    """Open the file and name of each variable; files closes them."""
     sources: dict[Path, xr.Dataset] = {}
     result = xr.Dataset()
-    for key, variable in cfg.variables.items():
-        path = variable.path or cfg.path
-        if path is None:
-            raise ValueError(f"Missing NetCDF path for {key}")
+    for key, (path, name) in variables.items():
         if path not in sources:
             sources[path] = files.enter_context(
                 xr.open_dataset(path, chunks="auto", engine="h5netcdf")
             )
         source = sources[path]
-        if variable.name not in source.data_vars:
-            raise ValueError(f"{path.name}: missing variable {variable.name!r}")
-        da = rename_cell_coordinates(source[variable.name])
+        if name not in source.data_vars:
+            raise ValueError(f"{path.name}: missing variable {name!r}")
+        da = rename_cell_coordinates(source[name])
         if "time" not in da.dims:
-            raise ValueError(f"{path.name}: {variable.name!r} has no time dimension")
+            raise ValueError(f"{path.name}: {name!r} has no time dimension")
         if not da.sizes["time"]:
             raise ValueError(f"{path.name}: no days of data")
         da = da.sortby("time").transpose("time", ...)
@@ -191,25 +211,150 @@ def _read_netcdf(cfg: InputConfig, files: ExitStack) -> xr.Dataset:
     return result
 
 
-def read_dataset(cfg: InputConfig) -> xr.Dataset:
-    """Read daily data in canonical units with time first and gaps filled by NaN."""
+def _standardize(raw: xr.Dataset, units: Mapping[str, str | None]) -> xr.Dataset:
+    """Fill gaps with NaN, convert units and check the values of each variable."""
+    variables: dict[str, xr.DataArray] = {}
+    for key, declared in units.items():
+        daily = standardize_daily_time(raw[key])
+        if key == "pr":
+            variables[key] = standardize_precipitation(daily, declared)
+        elif key == "q":
+            variables[key] = standardize_discharge(daily, declared)
+        elif key == "hurs":
+            variables[key] = standardize_humidity(daily, declared)
+        elif key in HOURLY_VARIABLES.values():
+            variables[key] = standardize_hourly_summary(daily, key, declared)
+        else:
+            variables[key] = standardize_temperature(daily, key, declared)
+    if "tasmax" in variables and "tasmin" in variables:
+        check_temperature_order(variables["tasmax"], variables["tasmin"])
+    return xr.Dataset(variables)
+
+
+def _read_grids(
+    variables: Mapping[str, tuple[Path, str]], units: Mapping[str, str | None]
+) -> xr.Dataset:
     with ExitStack() as files:
-        raw = _read_csv(cfg) if cfg.format == "csv" else _read_netcdf(cfg, files)
-        variables: dict[str, xr.DataArray] = {}
-        for key, variable in cfg.variables.items():
-            daily = standardize_daily_time(raw[key])
-            if key == "pr":
-                variables[key] = standardize_precipitation(daily, variable.units)
-            elif key == "q":
-                variables[key] = standardize_discharge(daily, variable.units)
-            elif key == "hurs":
-                variables[key] = standardize_humidity(daily, variable.units)
-            elif key in HOURLY_VARIABLES.values():
-                variables[key] = standardize_hourly_summary(daily, key, variable.units)
-            else:
-                variables[key] = standardize_temperature(daily, key, variable.units)
-        if "tasmax" in variables and "tasmin" in variables:
-            check_temperature_order(variables["tasmax"], variables["tasmin"])
-        result = xr.Dataset(variables)
+        result = _standardize(_open_netcdf(variables, files), units)
         result.set_close(files.pop_all().close)
         return result
+
+
+def read_dataset(cfg: InputConfig) -> xr.Dataset:
+    """Read daily data in canonical units with time first and gaps filled by NaN."""
+    units = {key: variable.units for key, variable in cfg.variables.items()}
+    if cfg.format == "netcdf":
+        sources: dict[str, tuple[Path, str]] = {}
+        for key, variable in cfg.variables.items():
+            path = variable.path or cfg.path
+            if path is None:
+                raise ValueError(f"Missing NetCDF path for {key}")
+            sources[key] = (path, variable.name)
+        return _read_grids(sources, units)
+    if cfg.path is None:
+        raise ValueError("CSV input requires 'path'")
+    if cfg.has_station_columns:
+        (key,) = cfg.variables
+        raw = _read_station_columns_file(cfg.path, cfg.metadata, key)
+    elif cfg.metadata is None:
+        raise ValueError("A folder of CSV files requires 'metadata'")
+    else:
+        columns = {key: variable.name for key, variable in cfg.variables.items()}
+        raw = _read_station_folder(cfg.path, cfg.metadata, columns)
+    return _standardize(raw, units)
+
+
+def _check_variable_names(names: Mapping[str, object]) -> None:
+    known = get_args(VariableName)
+    if not names:
+        raise ValueError(f"Name at least one variable: {', '.join(known)}")
+    for name in names:
+        if name not in known:
+            raise ValueError(
+                f"Unknown variable {name!r}; choose from {', '.join(known)}"
+            )
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_name_and_units(value: object) -> bool:
+    return isinstance(value, tuple) and len(value) == 2 and all(map(_is_text, value))
+
+
+def read_stations(
+    folder: str | PathLike[str],
+    stations: str | PathLike[str],
+    **variables: tuple[str, str],
+) -> xr.Dataset:
+    """Read a folder with one CSV per station, named <id>.csv.
+
+    stations is a CSV with columns id, name, lat, lon and optionally elev. Give each
+    variable its column and units: pr=("rain", "mm d-1"). The variables are pr,
+    tasmax, tasmin, tas, hurs, q, vpd_hourly and heat_index_hourly. Values are
+    converted to the units the index functions need and checked.
+    """
+    _check_variable_names(variables)
+    for key, value in variables.items():
+        if not _is_name_and_units(value):
+            raise ValueError(f"{key}: expected (column, units), got {value!r}")
+    if not Path(folder).is_dir():
+        raise NotADirectoryError(f"folder: no such folder: {folder}")
+    columns = {key: column for key, (column, _) in variables.items()}
+    raw = _read_station_folder(Path(folder), Path(stations), columns)
+    return _standardize(raw, {key: units for key, (_, units) in variables.items()})
+
+
+def read_station_table(
+    path: str | PathLike[str],
+    variable: str,
+    units: str,
+    stations: str | PathLike[str] | None = None,
+) -> xr.Dataset:
+    """Read one variable from a CSV with a date column and one column per station.
+
+    variable is a name such as "q" and units its units in the file. stations, a CSV
+    as in read_stations, adds coordinates and chooses the stations to read.
+    """
+    _check_variable_names({variable: units})
+    if not _is_text(units):
+        raise ValueError(f"units: expected text such as 'm3 s-1', got {units!r}")
+    if not Path(path).is_file():
+        raise FileNotFoundError(f"path: no such file: {path}")
+    metadata = None if stations is None else Path(stations)
+    raw = _read_station_columns_file(Path(path), metadata, variable)
+    return _standardize(raw, {variable: units})
+
+
+def read_netcdf(
+    path: str | PathLike[str] | Mapping[str, str | PathLike[str]],
+    **variables: str | tuple[str, str],
+) -> xr.Dataset:
+    """Open daily NetCDF variables on one grid, from one file or one file each.
+
+    Give each variable its name in the file, tasmax="tx", or name and units,
+    tasmax=("tx", "K"), when the file has no units. For one file each, path maps the
+    same variables to files. The variables are those of read_stations. Values stay on
+    disk until computed: use the result in a with block, or load() and close() it.
+    """
+    _check_variable_names(variables)
+    names: dict[str, str] = {}
+    units: dict[str, str | None] = {}
+    for key, value in variables.items():
+        if isinstance(value, str) and value.strip():
+            names[key], units[key] = value, None
+        elif _is_name_and_units(value):
+            names[key], units[key] = value
+        else:
+            raise ValueError(f"{key}: expected a name or (name, units), got {value!r}")
+    if isinstance(path, Mapping):
+        if set(path) != set(names):
+            raise ValueError(
+                f"path has files for {sorted(path)}, but the variables are "
+                f"{sorted(names)}"
+            )
+        paths = {key: Path(file) for key, file in path.items()}
+    else:
+        paths = dict.fromkeys(names, Path(path))
+    return _read_grids({key: (paths[key], names[key]) for key in names}, units)

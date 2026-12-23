@@ -1,6 +1,6 @@
 # Chỉ số nhiệt độ: chọn, tìm và dùng Tmax, Tmin
 
-Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Dùng nhầm biến thường không báo lỗi mà cho số sai, nên hãy đọc phần 1 và 2 trước khi viết YAML.
+Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Dùng nhầm biến thường không báo lỗi mà cho số sai, nên hãy đọc phần 1 và 2 trước khi viết mã.
 
 ## 1. Ba biến nhiệt độ ngày
 
@@ -26,16 +26,14 @@ Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Dùng nhầm
 
 ### Số liệu ngày có sẵn
 
-Khai báo tên cột (CSV) hoặc tên biến (NetCDF) trong YAML. Phần bên trái là tên của climate-indicate, `name` là tên trong tệp:
+Khi đọc, ghi tên cột (CSV) hoặc tên biến (NetCDF). Bên trái dấu `=` là tên của climate-indicate, bên phải là tên trong tệp và đơn vị:
 
-```yaml
-input:
-  format: csv
-  path: weather/
-  metadata: stations.csv
-  variables:
-    tasmax: {name: tmax, units: degC}
-    tasmin: {name: tmin, units: degC}
+```python
+import climate_indicate as ci
+
+data = ci.read_stations(
+    "weather/", "stations.csv", tasmax=("tmax", "degC"), tasmin=("tmin", "degC")
+)
 ```
 
 - **Coi chừng tên viết tắt.** `Tm` có bộ số liệu dùng cho Tmin, có bộ dùng cho trung bình ngày. Hãy đọc mô tả đi kèm số liệu.
@@ -47,6 +45,9 @@ input:
 climate-indicate không đọc số liệu giờ. Hãy tính Tmax và Tmin ngày trước. Giờ UTC phải đổi sang giờ Việt Nam **trước khi** gộp ngày, nếu không ngày bị cắt lúc 7 giờ sáng, gần lúc có Tmin. Trong đoạn mẫu, `hourly` là một `xr.DataArray` nhiệt độ giờ.
 
 ```python
+import pandas as pd
+import xarray as xr
+
 if not (hourly.time.diff("time") == pd.Timedelta(hours=1)).all():
     raise ValueError("Missing or repeated hours")
 hourly["time"] = hourly.time + pd.Timedelta(hours=7)  # UTC to Vietnam time
@@ -64,7 +65,7 @@ for name in daily:
 ```
 
 - Giờ bị thiếu trong tệp phải được thêm vào dưới dạng `NaN` trước (`hourly.resample(time="h").asfreq()`); giờ bị lặp phải được xử lý riêng. Ngày không đủ 24 giá trị cho `NaN`.
-- Đoạn mẫu giữ đơn vị gốc. Chạy bằng YAML thì climate-indicate tự đổi Kelvin sang °C; gọi hàm từ Python thì phải tự đổi sang `degC` trước, nếu không hàm báo lỗi.
+- Đoạn mẫu giữ đơn vị gốc. Hàm chỉ nhận `degC`, nên hãy đổi trước: `tasmax = ci.standardize_temperature(daily["tasmax"], "tasmax")`.
 - Giá trị cao nhất trong 24 số liệu giờ thường thấp hơn Tmax đo bằng nhiệt kế tối cao, vì đỉnh có thể rơi vào giữa hai giờ. Không nên so trực tiếp hai loại.
 
 ## 3. Chỉ số nào dùng biến nào
@@ -103,8 +104,8 @@ for name in daily:
 | `vpd`, `heat_index` | `tas` và `hurs` | xem [indices.md](user-guide/indices.md#độ-ẩm) |
 
 - `result` là kết quả của `calculate_temperature_extreme`. AEP cần ít nhất 20 năm hợp lệ.
-- `ref` là thời kỳ tham chiếu, ví dụ `(1981, 2010)`; trong YAML là `reference_period`, dài ít nhất 30 năm. Các ngưỡng 35, 20, 15 °C đổi được bằng `threshold`.
-- Khi chạy bằng YAML, climate-indicate tự lấy đúng biến theo bảng trên. Khi gọi hàm từ Python, **bạn phải tự đưa đúng biến**: hàm không biết chuỗi đưa vào là Tmax hay Tmin.
+- `ref` là thời kỳ tham chiếu, ví dụ `(1981, 2010)`, nên dài ít nhất 30 năm. Các ngưỡng 35, 20, 15 °C đổi được bằng `threshold`.
+- **Bạn phải tự đưa đúng biến:** hàm không biết chuỗi đưa vào là Tmax hay Tmin. Các hàm đều nằm trong `climate_indicate`.
 
 ## 4. Quy tắc tính
 
@@ -120,7 +121,25 @@ Ví dụ dùng số liệu **giả**, do script sinh ra; không phải số đo 
 
 ```bash
 uv run python docs/examples/make_temperature_example.py ../climate-example
-uv run climate-indicate run ../climate-example/example.yaml
+```
+
+```python
+import climate_indicate as ci
+
+folder = "../climate-example"
+data = ci.read_stations(
+    f"{folder}/stations",
+    f"{folder}/stations.csv",
+    tasmax=("tmax", "degC"),
+    tasmin=("tmin", "degC"),
+)
+ref = (1981, 2010)
+txx = ci.calculate_temperature_extreme(data["tasmax"], name="txx")
+tnn = ci.calculate_temperature_extreme(data["tasmin"], name="tnn")
+tx90p = ci.calculate_percentile_days(data["tasmax"], ref, name="tx90p")
+aep_tnn = ci.calculate_aep(tnn["tnn"], [5], is_lowest=True)
+print(txx["txx"].sel(station="DEMO1", time="2004").values)
+print(aep_tnn["aep_tnn"].to_pandas())
 ```
 
 Kết quả của `DEMO1`, năm 2004:
@@ -138,17 +157,18 @@ Kết quả của `DEMO1`, năm 2004:
 
 `dtr` = 8,1 °C, trong khi `txx` − `tnn` = 28,0 °C. AEP dùng cả 34 năm, 1981–2014.
 
-**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi cả hai biến có trong YAML, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; chạy thử `../climate-example/swapped.yaml` để xem. Nếu chỉ khai báo một biến, hoặc gọi hàm từ Python, chương trình **không** phát hiện được. Vì vậy nên khai báo cả hai.
+**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi đọc cả hai biến cùng lúc, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; với YAML, chạy thử `../climate-example/swapped.yaml` để xem. Nếu chỉ đọc một biến, hoặc đưa nhầm biến vào hàm, chương trình **không** phát hiện được. Vì vậy nên đọc cả hai.
 
 ## 6. Tìm ngày đáng ngờ trước khi dùng kết quả
 
-`climate-indicate run` chỉ chặn từng giá trị khi nhiệt độ ngoài khoảng −90 đến 60 °C. Một giá trị sai nằm trong khoảng này vẫn lọt qua và làm hỏng chỉ số cực trị. Lệnh sau liệt kê các ngày đáng ngờ và không sửa số liệu:
+Khi đọc, chương trình chỉ chặn từng giá trị khi nhiệt độ ngoài khoảng −90 đến 60 °C. Một giá trị sai nằm trong khoảng này vẫn lọt qua và làm hỏng chỉ số cực trị. Hàm sau liệt kê các ngày đáng ngờ và không sửa số liệu:
 
-```bash
-uv run climate-indicate check ../climate-example/example.yaml ../climate-example/days.csv
+```python
+days = ci.find_suspicious_days(data)     # a pandas DataFrame
+print(days[["station", "time", "reason"]])
 ```
 
-Lệnh tìm ra đủ ba lỗi cài sẵn trong `DEMO2` và không báo ngày nào của `DEMO1`:
+Hàm tìm ra đủ ba lỗi cài sẵn trong `DEMO2` và không báo ngày nào của `DEMO1`:
 
 | Lỗi cài sẵn | Lý do được báo | Ảnh hưởng nếu không sửa |
 |---|---|---|

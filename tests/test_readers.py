@@ -443,9 +443,12 @@ def test_metadata_chooses_station_columns(tmp_path: Path) -> None:
     q = read_dataset(_write_wide_csv(tmp_path, WIDE, metadata=metadata))["q"]
     assert q.station.values.tolist() == ["B"]
     assert q.lat.values.tolist() == [13]
-    metadata.write_text("id,name,lat,lon\nC,Ca,13,109\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="missing column 'C'"):
-        read_dataset(_write_wide_csv(tmp_path, WIDE, metadata=metadata))
+    # The date column is not a station either.
+    for station in ("C", "date"):
+        text = f"id,name,lat,lon\n{station},Ca,13,109\n"
+        metadata.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError, match=f"no column for station '{station}'"):
+            read_dataset(_write_wide_csv(tmp_path, WIDE, metadata=metadata))
 
 
 @pytest.mark.parametrize(

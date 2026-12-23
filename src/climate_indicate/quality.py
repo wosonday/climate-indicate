@@ -36,14 +36,14 @@ _HOURLY_RULES = {
 
 
 def _parse_units(
-    units: str, name: str, target: str, *, has_fallback: bool = False
+    units: str, name: str, target: str, *, has_fallback: bool = False, hint: str = ""
 ) -> Unit | None:
     try:  # boundary: parse
         parsed = units2pint(units)
     except (PintError, ValueError, TokenError) as error:
         if has_fallback:
             return None
-        raise ValueError(f"Invalid {name} units {units!r}") from error
+        raise ValueError(f"Invalid {name} units {units!r}{hint}") from error
     contexts = ("hydro",) if name == "pr" else ()
     if not units.strip() or not parsed.is_compatible_with(
         units2pint(target), *contexts
@@ -62,18 +62,23 @@ def _convert_units(
         if declared_units is not None
         else None
     )
+    hint = (
+        f'; if the file has no real units, give them: {name}=("name in file", '
+        f'"{target}") in read_netcdf, or units: "{target}" in YAML'
+    )
     parsed = None
     if isinstance(file_units, str) and file_units.strip():
         parsed = _parse_units(
-            file_units, name, target, has_fallback=declared is not None
+            file_units, name, target, has_fallback=declared is not None, hint=hint
         )
         if parsed is not None and declared is not None and parsed != declared:
             raise ValueError(
-                f"File units {file_units} conflict with declared units {declared_units}"
+                f"{name}: file units {file_units} conflict with declared units "
+                f"{declared_units}"
             )
     source = parsed if parsed is not None else declared
     if source is None:
-        raise ValueError(f"Missing {name} units")
+        raise ValueError(f"Missing {name} units{hint}")
     da = da.assign_attrs(units=file_units if parsed is not None else declared_units)
     converted = convert_units_to(
         da, target, context="hydro" if name == "pr" else "none"
