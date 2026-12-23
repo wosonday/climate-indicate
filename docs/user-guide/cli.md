@@ -40,7 +40,7 @@ Cột `reason` ghi lý do:
 | `<biến> far from normal` | Lệch hơn 6 lần độ lệch chuẩn bền vững (tính từ trung vị độ lệch tuyệt đối, tối thiểu 0,5 °C) so với trung vị của 15 ngày quanh ngày đó trong mọi năm; cần ít nhất 30 giá trị |
 | `<biến> jump` | Cao hơn, hoặc thấp hơn, cả hôm trước lẫn hôm sau trên 10 °C |
 
-Các cột `<biến>_normal` là trung vị nói trên. Đợt nóng hoặc lạnh thật cũng có thể nằm trong danh sách. Ví dụ thực tế: [temperature-indices.md](../temperature-indices.md).
+Các cột `<biến>_normal` là trung vị nói trên. Đợt nóng hoặc lạnh thật cũng có thể nằm trong danh sách. Ví dụ với lỗi cài sẵn: [temperature-indices.md](../temperature-indices.md).
 
 ## Tốc độ và bộ nhớ
 
