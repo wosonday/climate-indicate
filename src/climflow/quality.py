@@ -36,6 +36,7 @@ def get_year_start_freq(year_start_month: int) -> str:
 
 
 _TEMPERATURE_RANGE = (-90, 60)
+TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
 # The largest river, the Amazon, stays below 400 000 m3/s.
 _DISCHARGE_RANGE = (0, 400_000)
@@ -301,7 +302,7 @@ def align_exact(
 def check_temperature_order(tasmax: xr.DataArray, tasmin: xr.DataArray) -> None:
     """Reject stations or cells where tasmax is below tasmin on most days."""
     present = tasmax.notnull() & tasmin.notnull()
-    is_swapped = (tasmax < tasmin).sum("time") > present.sum("time") / 2
+    is_swapped = (tasmax < tasmin - TEMPERATURE_MARGIN).sum("time") > present.sum("time") / 2
     is_swapped = is_swapped.compute()
     if not is_swapped.any():
         return

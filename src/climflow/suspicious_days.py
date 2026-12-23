@@ -7,6 +7,7 @@ import pandas as pd
 import xarray as xr
 
 from climflow.config import load_config
+from climflow.quality import TEMPERATURE_MARGIN
 from climflow.readers import read_dataset
 
 _TEMPERATURES = ("tasmax", "tasmin", "tas")
@@ -19,7 +20,9 @@ _MIN_SPREAD = 0.5  # degC; keeps a nearly constant series from being flagged
 
 def _calculate_normal(da: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
     """Return the median and robust standard deviation of each day's time of year."""
+    # Number the days as in a leap year, so that a date has one number in all years.
     day = da.time.dt.dayofyear
+    day = day + ((day > 59) & ~da.time.dt.is_leap_year)
     normals: list[xr.DataArray] = []
     spreads: list[xr.DataArray] = []
     for number in range(1, 367):
@@ -40,8 +43,9 @@ def _calculate_normal(da: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
 def _find_jumps(da: xr.DataArray) -> xr.DataArray:
     """Mark days far above, or far below, both the day before and the day after."""
     before, after = da - da.shift(time=1), da - da.shift(time=-1)
-    is_high = (before > MAX_JUMP) & (after > MAX_JUMP)
-    return is_high | ((before < -MAX_JUMP) & (after < -MAX_JUMP))
+    limit = MAX_JUMP + TEMPERATURE_MARGIN
+    is_high = (before > limit) & (after > limit)
+    return is_high | ((before < -limit) & (after < -limit))
 
 
 def find_suspicious_days(dataset: xr.Dataset) -> pd.DataFrame:
@@ -57,7 +61,7 @@ def find_suspicious_days(dataset: xr.Dataset) -> pd.DataFrame:
     table = table.transpose("time", "station").load()
     rules: dict[str, xr.DataArray] = {}
     if "tasmax" in table and "tasmin" in table:
-        rules["tasmax <= tasmin"] = table.tasmax <= table.tasmin
+        rules["tasmax <= tasmin"] = table.tasmax <= table.tasmin + TEMPERATURE_MARGIN
     for name in names:
         normal, spread = _calculate_normal(table[name])
         rules[f"{name} far from normal"] = (
@@ -81,5 +85,5 @@ def write_suspicious_days(config_path: Path, output_path: Path) -> Path:
         raise FileExistsError(f"Output file exists: {output_path}")
     with read_dataset(cfg.input) as dataset:
         rows = find_suspicious_days(dataset)
-    rows.to_csv(output_path, index=False, date_format="%Y-%m-%d")
+    rows.to_csv(output_path, index=False, date_format="%Y-%m-%d", mode="x")
     return output_path

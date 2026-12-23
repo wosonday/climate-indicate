@@ -154,3 +154,55 @@ def test_few_inverted_days_and_empty_cells_pass() -> None:
     data.tasmax[:1900, 0] = 0
     with pytest.raises(ValueError, match="stations 007;"):
         check_temperature_order(data.tasmax, data.tasmin)
+
+
+def _create_constant(start: str, end: str) -> xr.DataArray:
+    time = pd.date_range(start, end)
+    values = np.full((time.size, 1), 20.0)
+    coords = {"time": time, "station": ["A"]}
+    return xr.DataArray(values, coords, ("time", "station"))
+
+
+@pytest.mark.parametrize(("valid", "found"), [(29, 0), (30, 1)])
+def test_normal_needs_30_values(valid: int, found: int) -> None:
+    # 15 days around 1 July in two years.
+    tas = _create_constant("2001-06-24", "2002-07-08")
+    tas.loc["2001-07-01"] = 25
+    tas.loc["2001-07-09":"2002-06-23"] = np.nan
+    if valid == 29:
+        tas.loc["2002-07-05"] = np.nan
+    assert len(find_suspicious_days(xr.Dataset({"tas": tas}))) == found
+
+
+def test_dates_match_between_leap_and_common_years() -> None:
+    # 25 December to 8 January twice, across the end of a common and of a leap year.
+    tas = _create_constant("2003-12-25", "2005-01-08")
+    tas.loc["2004-01-01"] = 25
+    tas.loc["2004-01-09":"2004-12-24"] = np.nan
+    assert len(find_suspicious_days(xr.Dataset({"tas": tas}))) == 1
+
+
+def test_rounding_at_the_limits() -> None:
+    tasmax = _create_constant("2001-01-01", "2001-01-10") + 0.1
+    tasmin = tasmax + 2.3e-14
+    check_temperature_order(tasmax, tasmin)
+    rows = find_suspicious_days(
+        xr.Dataset({"tasmax": tasmax + 2.3e-14, "tasmin": tasmax})
+    )
+    assert (rows.reason == "tasmax <= tasmin").sum() == 10
+    tas = tasmax.copy(data=np.full((10, 1), 9.1))
+    tas[4] = 19.1  # 19.1 - 9.1 is a little more than 10
+    assert find_suspicious_days(xr.Dataset({"tas": tas})).empty
+
+
+@pytest.mark.parametrize("inverted", [2, 3])
+def test_only_pairs_of_values_count(inverted: int) -> None:
+    tasmax = _create_constant("2001-01-01", "2001-01-08")
+    tasmin = tasmax - 5
+    tasmin[1::2] = np.nan
+    tasmin[: 2 * inverted : 2] += 10
+    if inverted == 2:
+        check_temperature_order(tasmax, tasmin)
+        return
+    with pytest.raises(ValueError, match="stations A;"):
+        check_temperature_order(tasmax, tasmin)
