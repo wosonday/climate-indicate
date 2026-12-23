@@ -40,7 +40,7 @@ print(hot["hot_days"].sel(station="HUE").values[:3])
 
 ## Dùng mảng có sẵn
 
-Hàm nhận `xarray.DataArray` có chiều `time` theo ngày liên tục và thuộc tính `units` đúng đơn vị ở [bảng biến](input-data-and-conventions.md#biến-và-đơn-vị). Các hàm `standardize_*` trong `climflow.quality` đổi đơn vị và kiểm tra giá trị.
+Hàm nhận `xarray.DataArray` có chiều `time` theo ngày liên tục và thuộc tính `units` ghi đúng từng ký tự: `mm d-1` (`pr`), `degC` (nhiệt độ, `heat_index_hourly`), `%` (`hurs`), `m3 s-1` (`q`), `kPa` (`vpd_hourly`). Ý nghĩa từng biến: [bảng biến](input-data-and-conventions.md#biến-và-đơn-vị). Các hàm `standardize_*` trong `climflow.quality` đổi đơn vị và kiểm tra giá trị.
 
 ```python
 import numpy as np
@@ -57,7 +57,7 @@ q7min = calculate_q_lowest(q, year_start_month=6, days=7)
 print(q7min.to_dataframe())
 ```
 
-- Mỗi hàm trả về một `xarray.Dataset` có cùng tên cột như tệp kết quả.
+- Mỗi hàm trả về một `xarray.Dataset` có cùng tên cột như tệp kết quả, trừ `calculate_monthly_total` trả về một `xarray.DataArray` (mm).
 - Mảng dask được giữ ở dạng lười: giá trị vô lý chỉ báo lỗi khi tính.
 
 ## Danh sách hàm

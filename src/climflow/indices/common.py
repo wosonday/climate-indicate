@@ -42,7 +42,8 @@ def sum_windows(da: xr.DataArray, days: int) -> xr.DataArray:
     """
     if days == 1:
         return da
-    return da.rolling(time=days).construct("window").sum("window", skipna=False)
+    windows = da.rolling(time=days).construct("_window_days")
+    return windows.sum("_window_days", skipna=False)
 
 
 def count_run_length(condition: xr.DataArray) -> xr.DataArray:

@@ -69,7 +69,7 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 | `spi_drought`, `sri_drought` (R) | `pr`; `q` | Tóm tắt từng năm của SPI, SRI ở một thang | `scale`, mặc định 3 |
 
 - Tháng thiếu dù một ngày cho `NaN`, kéo theo mọi cửa sổ chứa tháng đó. Cột `_valid_fraction` là tỷ lệ ngày hợp lệ của cửa sổ.
-- Một tháng lịch cho `NaN` ở mọi năm khi có dưới 80% số năm tham chiếu hợp lệ, hoặc khi tổng tích lũy bằng 0 ở hơn nửa số năm tham chiếu hợp lệ (nếu không, tháng khô sẽ có trị số dương, tức là "ẩm").
+- Với cả SPI và SRI, một tháng lịch cho `NaN` ở mọi năm khi có dưới 80% số năm tham chiếu hợp lệ, hoặc khi tổng tích lũy bằng 0 ở hơn nửa số năm tham chiếu hợp lệ (nếu không, tháng khô sẽ có trị số dương, tức là "ẩm").
 - Cột của `*_drought`: `_months`, `_severe_months`, `_extreme_months` (số tháng từ -1, -1,5, -2 trở xuống), `_longest` (đợt dài nhất từ -1 trở xuống, tháng), `_severity` (tổng độ lớn của các tháng đó), `_lowest` và `_missing_months`. Năm có tháng không xác định cho `NaN`.
 
 ## Dòng chảy (`q`)
@@ -80,7 +80,7 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 | `q_max`, `q3max`, `q7max` | Trung bình 1, 3, 7 ngày lớn nhất năm | m³/s | |
 | `q_min`, `q7min`, `q30min` | Trung bình 1, 7, 30 ngày nhỏ nhất năm | m³/s | |
 | `q5`, `q10`, `q90`, `q95` | Lưu lượng bị vượt trong 5, 10, 90, 95% số ngày của năm (vị trí Weibull m/(n+1)) | m³/s | |
-| `flashiness` | Richards-Baker: tổng thay đổi từ ngày trước / tổng lưu lượng; chỉ tính ngày có ngày trước hợp lệ | 1 | |
+| `flashiness` | Richards-Baker: tổng trị tuyệt đối của thay đổi so với ngày trước / tổng lưu lượng; chỉ tính ngày có ngày trước hợp lệ | 1 | |
 | `bfi` | Tỷ lệ dòng chảy nền, cực tiểu trơn của Viện Thủy văn Anh (khối 5 ngày, hệ số 0,9) | 1 | |
 | `flow_duration` | Đường duy trì lưu lượng của cả chuỗi | m³/s | `exceedance`, mặc định `[1, 5, 10, 20, …, 90, 95, 99]` % |
 | `high_flow` (R) | Lưu lượng trên mức bị vượt trong `exceedance` % số ngày tham chiếu | xem dưới | `exceedance`, mặc định 5 |
@@ -89,7 +89,8 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 - `bfi` cho `NaN` khi hơn 10% số ngày của năm không xác định được dòng chảy nền (`bfi_undefined_days`). Nó khác `base_flow_index` của xclim.
 - `flow_duration` cho `NaN` khi trạm có dưới 80% ngày hợp lệ giữa ngày đo đầu và ngày đo cuối của nó.
 - Cột của `high_flow`, `low_flow`: `_days`, `_events` (số đợt), `_spell` (đợt dài nhất, ngày), `_volume` (triệu m³ vượt hoặc thiếu so với ngưỡng) và `_threshold`. Hai đợt tách nhau khi có ít nhất 5 ngày không vượt ngưỡng ở giữa; mỗi đợt thuộc năm nó bắt đầu.
-- Sông cạn trên 5% số ngày có ngưỡng `low_flow` bằng 0, nên không có ngày nào dưới ngưỡng.
+- `high_flow`, `low_flow` cho `NaN` khi trạm có dưới 80% số ngày tham chiếu hợp lệ.
+- Với `exceedance` 95, sông cạn trên 5% số ngày tham chiếu có ngưỡng `low_flow` bằng 0, nên không có ngày nào dưới ngưỡng.
 
 ## Trị số theo xác suất năm (AEP)
 
