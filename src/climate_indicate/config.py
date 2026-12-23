@@ -280,7 +280,7 @@ class OutputConfig(_StrictModel):
 
 
 class RunConfig(_StrictModel):
-    """Top-level configuration for a climflow run."""
+    """Top-level configuration for a climate-indicate run."""
 
     input: InputConfig
     year_start_month: StrictInt = Field(default=1, ge=1, le=12)

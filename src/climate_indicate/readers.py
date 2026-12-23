@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from climflow.config import HOURLY_VARIABLES, InputConfig
-from climflow.quality import (
+from climate_indicate.config import HOURLY_VARIABLES, InputConfig
+from climate_indicate.quality import (
     check_temperature_order,
     rename_cell_coordinates,
     standardize_daily_time,

@@ -11,8 +11,8 @@ import pytest
 import xarray as xr
 from dask.callbacks import Callback
 
-from climflow.indices.drought import calculate_spi, calculate_sri
-from climflow.indices.streamflow import (
+from climate_indicate.indices.drought import calculate_spi, calculate_sri
+from climate_indicate.indices.streamflow import (
     MAX_MISSING_DAYS_PER_YEAR,
     calculate_bfi,
     calculate_flow_duration,
@@ -280,7 +280,7 @@ def test_large_grid_stays_lazy_with_bounded_chunks(
         gathered.append(gather_time(q))
         return gathered[-1]
 
-    monkeypatch.setattr("climflow.indices.streamflow.gather_time", record)
+    monkeypatch.setattr("climate_indicate.indices.streamflow.gather_time", record)
     with Callback(start=_reject_compute):
         result = calculate(grid)
     assert all(data.chunks is not None for data in result.data_vars.values())

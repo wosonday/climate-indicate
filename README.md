@@ -1,4 +1,4 @@
-# climflow
+# climate-indicate
 
 Công cụ tính các chỉ số về mưa, hạn, nhiệt độ, độ ẩm và dòng chảy từ số liệu ngày của trạm (CSV) hoặc lưới (NetCDF), bằng một tệp cấu hình YAML và một dòng lệnh. Cùng một định nghĩa chỉ số cho kết quả nhất quán giữa hai định dạng đầu vào.
 
@@ -22,8 +22,8 @@ uv sync
 ## Cách chạy
 
 ```bash
-uv run climflow validate config.yaml
-uv run climflow run config.yaml
+uv run climate-indicate validate config.yaml
+uv run climate-indicate run config.yaml
 ```
 
 Chưa có số liệu? Làm theo [ví dụ chạy thử](docs/user-guide/README.md#chạy-thử-trong-vài-phút).
@@ -37,5 +37,3 @@ Chưa có số liệu? Làm theo [ví dụ chạy thử](docs/user-guide/README.
 - [Gọi từ Python](docs/user-guide/python-api.md)
 - [Chọn, tìm và dùng Tmax, Tmin](docs/temperature-indices.md)
 - [Chạy với kịch bản biến đổi khí hậu](docs/climate-scenarios.md)
-
-Thiết kế và lý do của các quy tắc: [design.md](docs/superpowers/specs/2026-12-22-climate-index-toolkit-design.md).

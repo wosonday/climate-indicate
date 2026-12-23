@@ -4,13 +4,13 @@ Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Dùng nhầm
 
 ## 1. Ba biến nhiệt độ ngày
 
-| Tên trong climflow | Ý nghĩa | Thường gặp lúc |
+| Tên trong climate-indicate | Ý nghĩa | Thường gặp lúc |
 |---|---|---|
 | `tasmax` (Tmax, Tx) | Nhiệt độ **cao nhất trong ngày** | đầu giờ chiều |
 | `tasmin` (Tmin, Tn, Tm) | Nhiệt độ **thấp nhất trong ngày** | gần sáng |
 | `tas` (Tmean) | Nhiệt độ **trung bình ngày** | |
 
-- Ba biến không thay thế nhau. climflow không tự suy biến này từ biến kia.
+- Ba biến không thay thế nhau. climate-indicate không tự suy biến này từ biến kia.
 - `tas` thường không bằng (Tmax + Tmin) / 2. Mức lệch tùy nơi và tùy mùa.
 
 **Đọc tên chỉ số:** chữ thứ hai là biến, chữ thứ ba là cách lấy trong năm.
@@ -26,7 +26,7 @@ Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Dùng nhầm
 
 ### Số liệu ngày có sẵn
 
-Khai báo tên cột (CSV) hoặc tên biến (NetCDF) trong YAML. Phần bên trái là tên của climflow, `name` là tên trong tệp:
+Khai báo tên cột (CSV) hoặc tên biến (NetCDF) trong YAML. Phần bên trái là tên của climate-indicate, `name` là tên trong tệp:
 
 ```yaml
 input:
@@ -44,7 +44,7 @@ input:
 
 ### Chỉ có số liệu giờ
 
-climflow không đọc số liệu giờ. Hãy tính Tmax và Tmin ngày trước. Giờ UTC phải đổi sang giờ Việt Nam **trước khi** gộp ngày, nếu không ngày bị cắt lúc 7 giờ sáng, gần lúc có Tmin. Trong đoạn mẫu, `hourly` là một `xr.DataArray` nhiệt độ giờ.
+climate-indicate không đọc số liệu giờ. Hãy tính Tmax và Tmin ngày trước. Giờ UTC phải đổi sang giờ Việt Nam **trước khi** gộp ngày, nếu không ngày bị cắt lúc 7 giờ sáng, gần lúc có Tmin. Trong đoạn mẫu, `hourly` là một `xr.DataArray` nhiệt độ giờ.
 
 ```python
 if not (hourly.time.diff("time") == pd.Timedelta(hours=1)).all():
@@ -64,7 +64,7 @@ for name in daily:
 ```
 
 - Giờ bị thiếu trong tệp phải được thêm vào dưới dạng `NaN` trước (`hourly.resample(time="h").asfreq()`); giờ bị lặp phải được xử lý riêng. Ngày không đủ 24 giá trị cho `NaN`.
-- Đoạn mẫu giữ đơn vị gốc. Chạy bằng YAML thì climflow tự đổi Kelvin sang °C; gọi hàm từ Python thì phải tự đổi sang `degC` trước, nếu không hàm báo lỗi.
+- Đoạn mẫu giữ đơn vị gốc. Chạy bằng YAML thì climate-indicate tự đổi Kelvin sang °C; gọi hàm từ Python thì phải tự đổi sang `degC` trước, nếu không hàm báo lỗi.
 - Giá trị cao nhất trong 24 số liệu giờ thường thấp hơn Tmax đo bằng nhiệt kế tối cao, vì đỉnh có thể rơi vào giữa hai giờ. Không nên so trực tiếp hai loại.
 
 ## 3. Chỉ số nào dùng biến nào
@@ -104,7 +104,7 @@ for name in daily:
 
 - `result` là kết quả của `calculate_temperature_extreme`. AEP cần ít nhất 20 năm hợp lệ.
 - `ref` là thời kỳ tham chiếu, ví dụ `(1981, 2010)`; trong YAML là `reference_period`, dài ít nhất 30 năm. Các ngưỡng 35, 20, 15 °C đổi được bằng `threshold`.
-- Khi chạy bằng YAML, climflow tự lấy đúng biến theo bảng trên. Khi gọi hàm từ Python, **bạn phải tự đưa đúng biến**: hàm không biết chuỗi đưa vào là Tmax hay Tmin.
+- Khi chạy bằng YAML, climate-indicate tự lấy đúng biến theo bảng trên. Khi gọi hàm từ Python, **bạn phải tự đưa đúng biến**: hàm không biết chuỗi đưa vào là Tmax hay Tmin.
 
 ## 4. Quy tắc tính
 
@@ -119,8 +119,8 @@ for name in daily:
 Ví dụ dùng số liệu **giả**, do script sinh ra; không phải số đo của trạm nào. `DEMO1` là chuỗi sạch, `DEMO2` là chuỗi đó có thêm ba lỗi cố ý. Chạy trong thư mục gốc của dự án:
 
 ```bash
-uv run python docs/examples/make_temperature_example.py ../climflow-example
-uv run climflow run ../climflow-example/example.yaml
+uv run python docs/examples/make_temperature_example.py ../climate-example
+uv run climate-indicate run ../climate-example/example.yaml
 ```
 
 Kết quả của `DEMO1`, năm 2004:
@@ -138,14 +138,14 @@ Kết quả của `DEMO1`, năm 2004:
 
 `dtr` = 8,1 °C, trong khi `txx` − `tnn` = 28,0 °C. AEP dùng cả 34 năm, 1981–2014.
 
-**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi cả hai biến có trong YAML, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; chạy thử `../climflow-example/swapped.yaml` để xem. Nếu chỉ khai báo một biến, hoặc gọi hàm từ Python, chương trình **không** phát hiện được. Vì vậy nên khai báo cả hai.
+**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi cả hai biến có trong YAML, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; chạy thử `../climate-example/swapped.yaml` để xem. Nếu chỉ khai báo một biến, hoặc gọi hàm từ Python, chương trình **không** phát hiện được. Vì vậy nên khai báo cả hai.
 
 ## 6. Tìm ngày đáng ngờ trước khi dùng kết quả
 
-`climflow run` chỉ chặn từng giá trị khi nhiệt độ ngoài khoảng −90 đến 60 °C. Một giá trị sai nằm trong khoảng này vẫn lọt qua và làm hỏng chỉ số cực trị. Lệnh sau liệt kê các ngày đáng ngờ và không sửa số liệu:
+`climate-indicate run` chỉ chặn từng giá trị khi nhiệt độ ngoài khoảng −90 đến 60 °C. Một giá trị sai nằm trong khoảng này vẫn lọt qua và làm hỏng chỉ số cực trị. Lệnh sau liệt kê các ngày đáng ngờ và không sửa số liệu:
 
 ```bash
-uv run climflow check ../climflow-example/example.yaml ../climflow-example/days.csv
+uv run climate-indicate check ../climate-example/example.yaml ../climate-example/days.csv
 ```
 
 Lệnh tìm ra đủ ba lỗi cài sẵn trong `DEMO2` và không báo ngày nào của `DEMO1`:

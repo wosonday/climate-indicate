@@ -11,8 +11,8 @@ from xclim.core.calendar import percentile_doy
 from xclim.core.units import convert_units_to
 from xclim.indicators import atmos
 
-from climflow.indices.common import MAX_MISSING_DAYS_PER_YEAR
-from climflow.indices.temperature import (
+from climate_indicate.indices.common import MAX_MISSING_DAYS_PER_YEAR
+from climate_indicate.indices.temperature import (
     calculate_dtr,
     calculate_hot_days,
     calculate_percentile_days,

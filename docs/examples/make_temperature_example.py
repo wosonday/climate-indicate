@@ -1,10 +1,10 @@
-"""Write two synthetic temperature stations and the climflow configs of the guide.
+"""Write two synthetic temperature stations and the climate-indicate configs of the guide.
 
 Usage:
   python make_temperature_example.py EMPTY_FOLDER
 
 No measured data: a seasonal cycle plus random day-to-day changes. DEMO2 is DEMO1
-with three errors put in on purpose, for `climflow check`.
+with three errors put in on purpose, for `climate-indicate check`.
 """
 
 import sys

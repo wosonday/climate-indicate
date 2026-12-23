@@ -1,4 +1,4 @@
-# Gọi climflow từ Python
+# Gọi climate-indicate từ Python
 
 [Mục lục](README.md) · [Dòng lệnh](cli.md) · [Số liệu và YAML](input-data-and-conventions.md) · [Chỉ số](indices.md)
 
@@ -10,10 +10,10 @@ Các đoạn mã dưới đây chạy nối tiếp nhau, trong thư mục của 
 import logging
 from pathlib import Path
 
-from climflow.runner import run
+from climate_indicate.runner import run
 
 logging.getLogger("climate_indices").setLevel(logging.WARNING)   # hide the log of the SPI library
-manifest = run(Path("config.yaml"))   # same as: climflow run
+manifest = run(Path("config.yaml"))   # same as: climate-indicate run
 print(manifest)
 ```
 
@@ -24,10 +24,10 @@ Nếu đã chạy lệnh `run` trước đó, đổi `output.path` hoặc dọn 
 `read_dataset` trả về một `xarray.Dataset` đã đổi đơn vị và đã kiểm tra. Dùng `with` để đóng tệp khi xong.
 
 ```python
-from climflow.config import load_config
-from climflow.indices.precipitation import calculate_rx_nday
-from climflow.indices.temperature import calculate_hot_days
-from climflow.readers import read_dataset
+from climate_indicate.config import load_config
+from climate_indicate.indices.precipitation import calculate_rx_nday
+from climate_indicate.indices.temperature import calculate_hot_days
+from climate_indicate.readers import read_dataset
 
 config = load_config(Path("config.yaml"))
 with read_dataset(config.input) as data:
@@ -40,15 +40,15 @@ print(hot["hot_days"].sel(station="HUE").values[:3])
 
 ## Dùng mảng có sẵn
 
-Hàm nhận `xarray.DataArray` có chiều `time` theo ngày liên tục và thuộc tính `units` ghi đúng từng ký tự: `mm d-1` (`pr`), `degC` (nhiệt độ, `heat_index_hourly`), `%` (`hurs`), `m3 s-1` (`q`), `kPa` (`vpd_hourly`). Ý nghĩa từng biến: [bảng biến](input-data-and-conventions.md#biến-và-đơn-vị). Các hàm `standardize_*` trong `climflow.quality` đổi đơn vị và kiểm tra giá trị.
+Hàm nhận `xarray.DataArray` có chiều `time` theo ngày liên tục và thuộc tính `units` ghi đúng từng ký tự: `mm d-1` (`pr`), `degC` (nhiệt độ, `heat_index_hourly`), `%` (`hurs`), `m3 s-1` (`q`), `kPa` (`vpd_hourly`). Ý nghĩa từng biến: [bảng biến](input-data-and-conventions.md#biến-và-đơn-vị). Các hàm `standardize_*` trong `climate_indicate.quality` đổi đơn vị và kiểm tra giá trị.
 
 ```python
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from climflow.indices.streamflow import calculate_q_lowest
-from climflow.quality import standardize_discharge
+from climate_indicate.indices.streamflow import calculate_q_lowest
+from climate_indicate.quality import standardize_discharge
 
 time = pd.date_range("2001-01-01", "2003-12-31")
 flow = xr.DataArray(np.linspace(900.0, 100.0, time.size), {"time": time}, "time")
@@ -64,7 +64,7 @@ print(q7min.to_dataframe())
 
 `year_start_month` mặc định 1. `reference_period` là một cặp năm, ví dụ `(1981, 2010)`.
 
-| Module `climflow.indices` | Hàm | Tham số sau số liệu |
+| Module `climate_indicate.indices` | Hàm | Tham số sau số liệu |
 |---|---|---|
 | `precipitation` | `calculate_rx_nday` | `year_start_month`, `days=` |
 | | `calculate_prcptot`, `calculate_sdii`, `calculate_cdd`, `calculate_cwd` | `year_start_month` |
@@ -91,7 +91,7 @@ print(q7min.to_dataframe())
 `days=`, `percent=`, `percentile=` nhận cả trị số ngoài các `id` có sẵn, như `days=7` ở trên. `calculate_aep` cũng dùng được với chuỗi năm bất kỳ có đơn vị `mm`, `degC` hoặc `m3 s-1`:
 
 ```python
-from climflow.indices.return_levels import calculate_aep
+from climate_indicate.indices.return_levels import calculate_aep
 
 levels = calculate_aep(rx7day["rx7day"], [5, 10], (1981, 2010))
 print(levels["aep_rx7day"].to_pandas())

@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from climflow.indices.precipitation import calculate_rx_nday
+from climate_indicate.indices.precipitation import calculate_rx_nday
 
 calculate_rx5day = partial(calculate_rx_nday, days=5)
 

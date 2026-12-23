@@ -4,7 +4,7 @@ import pytest
 import xarray as xr
 from dask.callbacks import Callback
 
-from climflow.quality import (
+from climate_indicate.quality import (
     align_exact,
     calculate_valid_fraction,
     check_reference_coverage,

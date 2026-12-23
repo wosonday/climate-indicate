@@ -1,4 +1,4 @@
-"""Command-line interface for climflow."""
+"""Command-line interface for climate-indicate."""
 
 import argparse
 import logging
@@ -11,12 +11,12 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from climflow.config import load_config
+from climate_indicate.config import load_config
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="climflow",
+        prog="climate-indicate",
         description="Compute climate indices from station CSV or NetCDF data.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -74,7 +74,7 @@ def _load_runner() -> Callable[..., Path]:
     with _quiet_cli_imports():
         from climate_indices import logging_config
 
-        from climflow import runner
+        from climate_indicate import runner
 
     logging_config.configure_logging(log_level="WARNING")
     logging.getLogger("climate_indices").setLevel(logging.WARNING)
@@ -83,13 +83,13 @@ def _load_runner() -> Callable[..., Path]:
 
 def _load_checker() -> Callable[..., Path]:
     with _quiet_cli_imports():
-        from climflow import suspicious_days
+        from climate_indicate import suspicious_days
 
     return suspicious_days.write_suspicious_days
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the climflow command-line interface."""
+    """Run the climate-indicate command-line interface."""
     args = _build_parser().parse_args(argv)
     paths = [args.config]
     if args.command == "validate":

@@ -1,4 +1,4 @@
-"""End-to-end tests for the climflow runner and command-line interface."""
+"""End-to-end tests for the climate-indicate runner and command-line interface."""
 
 import importlib.metadata
 import json
@@ -14,9 +14,9 @@ import pytest
 import xarray as xr
 import yaml
 
-from climflow import runner
-from climflow.cli import main
-from climflow.runner import run
+from climate_indicate import runner
+from climate_indicate.cli import main
+from climate_indicate.runner import run
 
 STATIONS = [
     ("007", "Hue", 16.5, 107.6, 10.0),
@@ -225,7 +225,7 @@ def test_manifest_records_versions_and_reference(tmp_path: Path) -> None:
 
     versions = manifest["versions"]
     assert versions["python"] == platform.python_version()
-    for package in ("climflow", "xclim", "climate-indices", "xarray", "numpy", "scipy"):
+    for package in ("climate-indicate", "xclim", "climate-indices", "xarray", "numpy", "scipy"):
         assert versions[package] == importlib.metadata.version(package)
 
 
@@ -319,7 +319,7 @@ def test_cli_has_empty_stderr(tmp_path: Path, command: str) -> None:
         tmp_path / "config.yaml", _csv_config_payload(indices=[{"id": "rx5day"}])
     )
     result = subprocess.run(
-        [sys.executable, "-m", "climflow.cli", command, str(config)],
+        [sys.executable, "-m", "climate_indicate.cli", command, str(config)],
         capture_output=True,
         text=True,
         check=True,

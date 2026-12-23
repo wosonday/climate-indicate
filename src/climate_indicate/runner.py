@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import xarray as xr
 
-from climflow.config import (
+from climate_indicate.config import (
     HOURLY_VARIABLES,
     INDEX_VARIABLES,
     NEEDS_REFERENCE,
@@ -21,18 +21,18 @@ from climflow.config import (
     RunConfig,
     load_config,
 )
-from climflow.indices.drought import (
+from climate_indicate.indices.drought import (
     calculate_spi,
     calculate_spi_drought,
     calculate_sri,
     calculate_sri_drought,
 )
-from climflow.indices.humidity import (
+from climate_indicate.indices.humidity import (
     calculate_heat_index,
     calculate_hurs_mean,
     calculate_vpd,
 )
-from climflow.indices.precipitation import (
+from climate_indicate.indices.precipitation import (
     calculate_cdd,
     calculate_cwd,
     calculate_heavy_rain,
@@ -41,8 +41,8 @@ from climflow.indices.precipitation import (
     calculate_rx_nday,
     calculate_sdii,
 )
-from climflow.indices.return_levels import calculate_aep
-from climflow.indices.streamflow import (
+from climate_indicate.indices.return_levels import calculate_aep
+from climate_indicate.indices.streamflow import (
     calculate_bfi,
     calculate_flashiness,
     calculate_flow_duration,
@@ -53,7 +53,7 @@ from climflow.indices.streamflow import (
     calculate_q_lowest,
     calculate_q_mean,
 )
-from climflow.indices.temperature import (
+from climate_indicate.indices.temperature import (
     calculate_cold_days,
     calculate_csdi,
     calculate_dtr,
@@ -64,11 +64,11 @@ from climflow.indices.temperature import (
     calculate_tropical_nights,
     calculate_wsdi,
 )
-from climflow.quality import check_reference_coverage
-from climflow.readers import read_dataset
+from climate_indicate.quality import check_reference_coverage
+from climate_indicate.readers import read_dataset
 
 _TRACKED_PACKAGES = (
-    "climflow",
+    "climate-indicate",
     "xclim",
     "climate-indices",
     "xarray",

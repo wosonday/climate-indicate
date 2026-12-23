@@ -2,7 +2,7 @@
 
 import xarray as xr
 
-from climflow.quality import check_reference_coverage
+from climate_indicate.quality import check_reference_coverage
 
 MAX_MISSING_DAYS_PER_YEAR = 15  # ETCCDI / RClimDex rule
 MIN_REFERENCE_SHARE = 0.8
