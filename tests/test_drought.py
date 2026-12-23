@@ -106,10 +106,10 @@ def test_find_unreliable_months() -> None:
     totals[:, 2] = 0  # always dry: rejected
     totals[:, 3] = 0
     totals[:3, 3] = np.nan  # always dry where valid: rejected
-    totals[1:, 4] = 0  # one wet year: kept
+    totals[1:, 4] = 0  # one wet year: rejected
     totals[:, 5] = np.nan  # no data: rejected
     unreliable = find_unreliable_months(totals)
-    assert np.flatnonzero(unreliable).tolist() == [1, 2, 3, 5]
+    assert np.flatnonzero(unreliable).tolist() == [1, 2, 3, 4, 5]
 
 
 def test_always_dry_month_is_nan(pr: xr.DataArray) -> None:
@@ -277,3 +277,23 @@ def test_dask_equals_memory(pr: xr.DataArray) -> None:
     xr.testing.assert_allclose(
         lazy.compute(), calculate_spi(stations, [1, 3], REFERENCE)
     )
+
+
+def test_months_dry_in_over_half_of_the_years_are_unreliable() -> None:
+    totals = np.ones((30, 12))
+    totals[:15, 0] = 0  # half: a dry month gets an index of 0
+    totals[:16, 1] = 0
+    totals[:29, 2] = 0
+    totals[:14, 3] = 0
+    totals[24:, 3] = np.nan  # 14 of 24 valid years
+    assert np.flatnonzero(find_unreliable_months(totals)).tolist() == [1, 2, 3]
+
+
+def test_mostly_dry_month_is_nan_in_every_year() -> None:
+    pr = create_rainfall("standard").sel(time=slice("1981", "2020"))
+    month, year = pr.time.dt.month, pr.time.dt.year
+    pr = pr.where((month != 1) | (year == 1990) | (year > 2010), 0)
+    spi = calculate_spi(pr, [1], REFERENCE).spi_1
+    is_january = spi.time.dt.month == 1
+    assert spi[is_january].isnull().all()
+    assert spi[~is_january].notnull().all()

@@ -69,7 +69,7 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 | `spi_drought`, `sri_drought` (R) | `pr`; `q` | Tóm tắt từng năm của SPI, SRI ở một thang | `scale`, mặc định 3 |
 
 - Tháng thiếu dù một ngày cho `NaN`, kéo theo mọi cửa sổ chứa tháng đó. Cột `_valid_fraction` là tỷ lệ ngày hợp lệ của cửa sổ.
-- Một tháng lịch cho `NaN` ở mọi năm khi có dưới 80% số năm tham chiếu hợp lệ, hoặc khi tổng tích lũy bằng 0 trong cả thời kỳ tham chiếu.
+- Một tháng lịch cho `NaN` ở mọi năm khi có dưới 80% số năm tham chiếu hợp lệ, hoặc khi tổng tích lũy bằng 0 ở hơn nửa số năm tham chiếu hợp lệ (nếu không, tháng khô sẽ có trị số dương, tức là "ẩm").
 - Cột của `*_drought`: `_months`, `_severe_months`, `_extreme_months` (số tháng từ -1, -1,5, -2 trở xuống), `_longest` (đợt dài nhất từ -1 trở xuống, tháng), `_severity` (tổng độ lớn của các tháng đó), `_lowest` và `_missing_months`. Năm có tháng không xác định cho `NaN`.
 
 ## Dòng chảy (`q`)
