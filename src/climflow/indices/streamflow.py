@@ -13,6 +13,7 @@ from climflow.indices.common import (
     count_run_length,
     find_run_starts,
     gather_time,
+    sum_windows,
 )
 from climflow.quality import (
     check_daily_axis,
@@ -54,11 +55,6 @@ def calculate_q_mean(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     )
 
 
-def _calculate_window_means(q: xr.DataArray, days: int) -> xr.DataArray:
-    """Average the flow over windows of full days, placed at their last day."""
-    return q if days == 1 else q.rolling(time=days).mean()
-
-
 def calculate_q_highest(
     q: xr.DataArray, year_start_month: int = 1, *, days: int
 ) -> xr.Dataset:
@@ -68,7 +64,7 @@ def calculate_q_highest(
     """
     q = _prepare_discharge(q)
     freq = get_year_start_freq(year_start_month)
-    highest = _calculate_window_means(q, days).resample(time=freq).max()
+    highest = (sum_windows(q, days) / days).resample(time=freq).max()
     name = "q_max" if days == 1 else f"q{days}max"
     return build_yearly_result({name: (highest, "m3 s-1")}, count_missing_days(q, freq))
 
@@ -82,7 +78,7 @@ def calculate_q_lowest(
     """
     q = _prepare_discharge(q)
     freq = get_year_start_freq(year_start_month)
-    lowest = _calculate_window_means(q, days).resample(time=freq).min()
+    lowest = (sum_windows(q, days) / days).resample(time=freq).min()
     name = "q_min" if days == 1 else f"q{days}min"
     return build_yearly_result({name: (lowest, "m3 s-1")}, count_missing_days(q, freq))
 

@@ -7,7 +7,11 @@ import xarray as xr
 from climate_indices import compute
 from climate_indices.drought import indices as climate_indices
 
-from climflow.indices.common import count_run_length
+from climflow.indices.common import (
+    MIN_REFERENCE_SHARE,
+    count_run_length,
+    gather_time,
+)
 from climflow.quality import (
     calculate_valid_fraction,
     check_daily_axis,
@@ -44,11 +48,13 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
 
     reference_totals has shape (reference years, 12): accumulated rainfall or runoff
     per calendar month, NaN where the accumulation is incomplete.
-    Column 0 is January and column 11 is December.
+    Column 0 is January and column 11 is December. A month that is dry in over half
+    of its valid years would get a positive index, which means wet, when it is dry.
     """
-    too_few_years = np.isfinite(reference_totals).mean(axis=0) < 0.8
-    never_wet = ~(reference_totals > 0).any(axis=0)
-    return too_few_years | never_wet
+    is_valid = np.isfinite(reference_totals)
+    too_few_years = is_valid.mean(axis=0) < MIN_REFERENCE_SHARE
+    mostly_dry = 2 * (reference_totals == 0).sum(axis=0) > is_valid.sum(axis=0)
+    return too_few_years | mostly_dry
 
 
 def _standardize_series(
@@ -112,10 +118,7 @@ def _standardize(
             use_cftime=isinstance(daily.indexes["time"], xr.CFTimeIndex),
         )
         totals = totals.reindex(time=months_from_january)
-    if totals.chunks is not None:
-        totals = totals.chunk(
-            {dim: -1 if dim == "time" else "auto" for dim in totals.dims}
-        )
+    totals = gather_time(totals)
 
     days = fraction.time.dt.days_in_month
     valid_days = (fraction * days).round()
@@ -159,7 +162,7 @@ def _summarize_drought(index: xr.DataArray, year_start_month: int) -> xr.Dataset
             for key, level in DROUGHT_LEVELS.items()
         },
         "longest": (count_run_length(is_dry).resample(time=freq).max(), "months"),
-        "severity": (-index.where(is_dry).resample(time=freq).sum(), "1"),
+        "severity": ((-index).where(is_dry).resample(time=freq).sum(), "1"),
         "lowest": (index.resample(time=freq).min(), "1"),
     }
     result = xr.Dataset(

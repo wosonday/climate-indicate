@@ -4,30 +4,21 @@ import importlib.metadata
 import json
 import platform
 import shutil
-import tempfile
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import xarray as xr
 
 from climflow.config import (
     HOURLY_VARIABLES,
     INDEX_VARIABLES,
+    NEEDS_REFERENCE,
     AepConfig,
-    ColdDaysConfig,
-    DroughtConfig,
-    FlowDurationConfig,
-    FlowEventsConfig,
-    HeatIndexConfig,
-    HotDaysConfig,
-    HotSpellConfig,
     IndexConfig,
-    RainDaysConfig,
     RunConfig,
-    SpiConfig,
-    TropicalNightsConfig,
     load_config,
 )
 from climflow.indices.drought import (
@@ -84,10 +75,12 @@ _TRACKED_PACKAGES = (
     "numpy",
     "scipy",
 )
+# Input up to this size in memory is loaded once; larger grids are read in blocks.
+# Percentile indices need about 22 times the input: 3.2 GB at this limit.
+MAX_LOADED_BYTES = 100_000_000
 
-
-# Indices without options, grouped by the arguments that follow the input data.
-_YEARLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
+# The options of an index in the YAML have the names of the function arguments.
+_INDICES: dict[str, Callable[..., xr.Dataset]] = {
     "rx1day": partial(calculate_rx_nday, days=1),
     "rx3day": partial(calculate_rx_nday, days=3),
     "rx5day": partial(calculate_rx_nday, days=5),
@@ -113,20 +106,21 @@ _YEARLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
     "cdd": calculate_cdd,
     "cwd": calculate_cwd,
     "flashiness": calculate_flashiness,
-}
-_MONTHLY_INDICES: dict[str, Callable[..., xr.Dataset]] = {
-    "hurs_mean": calculate_hurs_mean,
-    "vpd": calculate_vpd,
-}
-_THRESHOLD_INDICES: dict[str, Callable[..., xr.Dataset]] = {
+    "rain_days": calculate_rain_days,
     "hot_days": calculate_hot_days,
     "hot_spell": calculate_hot_spell,
     "cold_days": calculate_cold_days,
     "tropical_nights": calculate_tropical_nights,
-}
-# Yearly extremes whose probability is that of a low value.
-_LOWEST_EXTREMES = {"aep_tnn", "aep_q7min", "aep_q30min"}
-_REFERENCE_INDICES: dict[str, Callable[..., xr.Dataset]] = {
+    "heat_index": calculate_heat_index,
+    "hurs_mean": calculate_hurs_mean,
+    "vpd": calculate_vpd,
+    "flow_duration": calculate_flow_duration,
+    "spi": calculate_spi,
+    "sri": calculate_sri,
+    "spi_drought": calculate_spi_drought,
+    "sri_drought": calculate_sri_drought,
+    "high_flow": calculate_high_flow,
+    "low_flow": calculate_low_flow,
     "tx90p": partial(calculate_percentile_days, name="tx90p"),
     "tx10p": partial(calculate_percentile_days, name="tx10p"),
     "tn90p": partial(calculate_percentile_days, name="tn90p"),
@@ -136,6 +130,10 @@ _REFERENCE_INDICES: dict[str, Callable[..., xr.Dataset]] = {
     "wsdi": calculate_wsdi,
     "csdi": calculate_csdi,
 }
+# Monthly results and the curve of the whole record do not depend on the year start.
+_WITHOUT_YEARS = {"hurs_mean", "vpd", "spi", "sri", "flow_duration"}
+# Yearly extremes whose probability is that of a low value.
+_LOWEST_EXTREMES = {"aep_tnn", "aep_q7min", "aep_q30min"}
 
 
 def _ensure_output_available(output_dir: Path) -> None:
@@ -175,69 +173,29 @@ def _write_result(dataset: xr.Dataset, path: Path, input_format: str) -> None:
 
 
 def _compute_index(
-    dataset: xr.Dataset,
-    index: IndexConfig,
-    cfg: RunConfig,
+    dataset: xr.Dataset, index: IndexConfig, cfg: RunConfig
 ) -> xr.Dataset:
     inputs = [dataset[name] for name in INDEX_VARIABLES[index.id]]
-    month = cfg.year_start_month
-    name = HOURLY_VARIABLES.get(index.id, "")
-    hourly = {name: dataset[name]} if name in dataset else {}
-    if isinstance(
-        index, HotDaysConfig | HotSpellConfig | ColdDaysConfig | TropicalNightsConfig
-    ):
-        return _THRESHOLD_INDICES[index.id](*inputs, index.threshold, month)
-    if isinstance(index, HeatIndexConfig):
-        return calculate_heat_index(
-            dataset["tas"], dataset["hurs"], index.threshold, month, **hourly
-        )
-    if isinstance(index, RainDaysConfig | FlowDurationConfig | AepConfig):
-        return _compute_listed_index(inputs, index, month)
-    if index.id in _YEARLY_INDICES:
-        return _YEARLY_INDICES[index.id](*inputs, month)
-    if index.id in _MONTHLY_INDICES:
-        return _MONTHLY_INDICES[index.id](*inputs, **hourly)
-    return _compute_reference_index(inputs[0], index, cfg)
+    if isinstance(index, AepConfig):
+        return _compute_aep(inputs, index, cfg.year_start_month)
+    options = index.model_dump(exclude={"id"})
+    if index.id in NEEDS_REFERENCE:
+        options["reference_period"] = cfg.reference_period
+    if index.id not in _WITHOUT_YEARS:
+        options["year_start_month"] = cfg.year_start_month
+    hourly = HOURLY_VARIABLES.get(index.id, "")
+    if hourly in dataset:
+        options[hourly] = dataset[hourly]
+    return _INDICES[index.id](*inputs, **options)
 
 
-def _compute_listed_index(
-    inputs: list[xr.DataArray],
-    index: RainDaysConfig | FlowDurationConfig | AepConfig,
-    month: int,
+def _compute_aep(
+    inputs: list[xr.DataArray], index: AepConfig, month: int
 ) -> xr.Dataset:
-    """Compute an index given for a list of thresholds or probabilities."""
-    if isinstance(index, RainDaysConfig):
-        return calculate_rain_days(inputs[0], index.thresholds, month)
-    if isinstance(index, FlowDurationConfig):
-        return calculate_flow_duration(inputs[0], index.exceedance)
     name = index.id.removeprefix("aep_")
-    yearly = _YEARLY_INDICES[name](*inputs, month)[name]
+    yearly = _INDICES[name](*inputs, year_start_month=month)[name]
     is_lowest = index.id in _LOWEST_EXTREMES
     return calculate_aep(yearly, index.percent, index.period, is_lowest=is_lowest)
-
-
-def _compute_reference_index(
-    da: xr.DataArray, index: IndexConfig, cfg: RunConfig
-) -> xr.Dataset:
-    if cfg.reference_period is None:
-        raise ValueError(f"Index {index.id!r} requires 'reference_period'.")
-    if isinstance(index, SpiConfig):
-        calculate = calculate_spi if index.id == "spi" else calculate_sri
-        return calculate(da, index.scales, cfg.reference_period)
-    month = cfg.year_start_month
-    if isinstance(index, DroughtConfig):
-        calculate = (
-            calculate_spi_drought
-            if index.id == "spi_drought"
-            else calculate_sri_drought
-        )
-        return calculate(da, index.scale, cfg.reference_period, month)
-    if isinstance(index, FlowEventsConfig) and index.exceedance is not None:
-        calculate = (
-            calculate_high_flow if index.id == "high_flow" else calculate_low_flow
-        )
-        return calculate(da, cfg.reference_period, index.exceedance, month)
-    return _REFERENCE_INDICES[index.id](da, cfg.reference_period, month)
 
 
 def _collect_versions() -> dict[str, str]:
@@ -274,13 +232,15 @@ def run(config_path: Path) -> Path:
     output_dir = cfg.output.path
     _ensure_output_available(output_dir)
     output_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{output_dir.name}.tmp-", dir=output_dir.parent)
-    )
+    # Not mkdtemp: it makes a private folder, and the results would stay private.
+    staging_dir = output_dir.parent / f".{output_dir.name}.tmp-{uuid4().hex}"
+    staging_dir.mkdir()
     try:
         output_files: list[str] = []
         extension = ".csv" if cfg.input.format == "csv" else ".nc"
         with read_dataset(cfg.input) as dataset:
+            if dataset.nbytes <= MAX_LOADED_BYTES:
+                dataset.load()
             if cfg.reference_period is not None:
                 check_reference_coverage(dataset.time, cfg.reference_period)
             for index in cfg.indices:

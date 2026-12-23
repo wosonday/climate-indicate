@@ -419,3 +419,10 @@ def test_extremes_need_a_reference(tmp_path: Path, index: str) -> None:
     del data["reference_period"]
     with pytest.raises(ValidationError, match=rf"{index}.*reference_period"):
         load_config(_write_config(tmp_path, data))
+
+
+def test_key_that_is_a_list_is_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text("? [input]\n: 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="key on line 1 must be a single value"):
+        load_config(path)

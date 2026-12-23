@@ -34,6 +34,18 @@ def build_yearly_result(
     return result.assign({f"{next(iter(values))}_missing_days": missing})
 
 
+def sum_windows(da: xr.DataArray, days: int) -> xr.DataArray:
+    """Add up each window of full days, placed at its last day.
+
+    Every window is summed on its own. A running sum is faster, but it carries the
+    rounding error of a flood into all later windows.
+    """
+    if days == 1:
+        return da
+    windows = da.rolling(time=days).construct("_window_days")
+    return windows.sum("_window_days", skipna=False)
+
+
 def count_run_length(condition: xr.DataArray) -> xr.DataArray:
     """Count, at each step, the steps in a row up to it that meet the condition."""
     total = condition.cumsum("time")

@@ -405,3 +405,11 @@ def test_drought_summary_uses_the_index() -> None:
     result = drought.calculate_sri_drought(flow, 1, REFERENCE)
     sri = drought.calculate_sri(flow, [1], REFERENCE).sri_1
     assert result.sri_drought_months.sum() == (sri <= -1).sum() > 0
+
+
+def test_year_without_drought_has_plain_zero_severity() -> None:
+    time = xr.date_range("2001-01-01", periods=12, freq="MS")
+    spi = xr.DataArray(np.ones(12), {"time": time}, "time", name="spi_1")
+    severity = drought._summarize_drought(spi, 1).spi_drought_severity
+    assert severity == 0
+    assert not np.signbit(severity).any()

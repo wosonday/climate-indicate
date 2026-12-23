@@ -10,20 +10,8 @@ from pint import Unit
 from pint.errors import PintError
 from xclim.core.units import convert_units_to, units2pint
 
-YEAR_START_FREQS = (
-    "YS-JAN",
-    "YS-FEB",
-    "YS-MAR",
-    "YS-APR",
-    "YS-MAY",
-    "YS-JUN",
-    "YS-JUL",
-    "YS-AUG",
-    "YS-SEP",
-    "YS-OCT",
-    "YS-NOV",
-    "YS-DEC",
-)
+_MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC"
+YEAR_START_FREQS = tuple(f"YS-{month}" for month in _MONTHS.split())
 
 
 def get_year_start_freq(year_start_month: int) -> str:
@@ -117,6 +105,11 @@ def _check_values(da: xr.DataArray, errors: dict[str, xr.DataArray]) -> None:
         raise ValueError(text)
 
 
+def _check_range(da: xr.DataArray, limits: tuple[float, float], message: str) -> None:
+    low, high = limits
+    _check_values(da, {message.format(low, high): (da < low) | (da > high)})
+
+
 def standardize_precipitation(
     da: xr.DataArray, declared_units: str | None = None
 ) -> xr.DataArray:
@@ -137,12 +130,8 @@ def standardize_temperature(
 ) -> xr.DataArray:
     """Convert temperature to degC and check the range during reading."""
     temp, _ = _convert_units(da, name, "degC", declared_units)
-    low, high = _TEMPERATURE_RANGE
-    _check_values(
-        temp,
-        {f"{name} outside {low} to {high} degC": (temp < low) | (temp > high)},
-    )
-    return validate_temperature_values(temp)
+    _check_range(temp, _TEMPERATURE_RANGE, f"{name} outside {{}} to {{}} degC")
+    return temp
 
 
 def standardize_humidity(
@@ -158,7 +147,7 @@ def standardize_humidity(
         above = (hurs > 1.5).any(dim="time")
         errors["hurs values never exceed 1.5% and may be fractions"] = present & ~above
     _check_values(hurs, errors)
-    return validate_humidity_values(hurs)
+    return hurs.clip(max=100, keep_attrs=True)
 
 
 def standardize_hourly_summary(
@@ -167,8 +156,7 @@ def standardize_hourly_summary(
     """Convert daily VPD or Heat Index made from hourly data and check the range."""
     units, low, high = _HOURLY_RULES[name]
     values, _ = _convert_units(da, name, units, declared_units)
-    message = f"{name} outside {low:g} to {high:g} {units}"
-    _check_values(values, {message: (values < low) | (values > high)})
+    _check_range(values, (low, high), f"{name} outside {{:g}} to {{:g}} {units}")
     return values
 
 
@@ -204,9 +192,7 @@ def standardize_discharge(
 ) -> xr.DataArray:
     """Convert discharge to m3 s-1 and reject impossible values."""
     q, _ = _convert_units(da, "q", "m3 s-1", declared_units)
-    low, high = _DISCHARGE_RANGE
-    is_wrong = (q < low) | (q > high)
-    _check_values(q, {f"Found discharge (q) outside {low} to {high} m3 s-1": is_wrong})
+    _check_range(q, _DISCHARGE_RANGE, "Found discharge (q) outside {} to {} m3 s-1")
     return q
 
 

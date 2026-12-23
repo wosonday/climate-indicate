@@ -14,6 +14,7 @@ import pytest
 import xarray as xr
 import yaml
 
+from climflow import runner
 from climflow.cli import main
 from climflow.runner import run
 
@@ -294,7 +295,7 @@ def test_failed_run_leaves_no_results(
     def _fail_spi(*_args: Any, **_kwargs: Any) -> xr.Dataset:
         raise ValueError("simulated spi failure")
 
-    monkeypatch.setattr("climflow.runner.calculate_spi", _fail_spi)
+    monkeypatch.setitem(runner._INDICES, "spi", _fail_spi)
 
     cfg_path = _write_yaml(
         tmp_path / "config.yaml",
@@ -394,3 +395,23 @@ def test_temperature_only_run(tmp_path: Path, reference: list[int] | None) -> No
         with pytest.raises(ValueError, match="1981"):
             run(cfg)
         assert not (tmp_path / "results").exists()
+
+
+def test_results_folder_has_the_rights_of_a_new_folder(tmp_path: Path) -> None:
+    _write_csv_dataset(tmp_path, *_make_daily_rain("2001-01-01", "2001-12-31"))
+    config = _write_yaml(
+        tmp_path / "config.yaml", _csv_config_payload(indices=[{"id": "rx5day"}])
+    )
+    folder = run(config).parent
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    if sys.platform != "win32":
+        assert folder.stat().st_mode == plain.stat().st_mode
+        return
+    rights = [
+        subprocess.run(["icacls", path.name], cwd=tmp_path, capture_output=True, text=True, check=True)
+        .stdout.replace(path.name, "")
+        .split()
+        for path in (folder, plain)
+    ]
+    assert rights[0] == rights[1]
