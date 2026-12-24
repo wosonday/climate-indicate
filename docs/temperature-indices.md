@@ -1,6 +1,6 @@
 # Chỉ số nhiệt độ: chọn, tìm và dùng Tmax, Tmin
 
-Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Dùng nhầm biến thường không báo lỗi mà cho số sai, nên hãy đọc phần 1 và 2 trước khi viết mã.
+Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Hàm báo lỗi khi mảng mang tên của biến khác, nhưng không nhận ra được nếu mảng không có tên hoặc số liệu đã bị khai báo sai từ lúc đọc. Khi đó kết quả là số sai, nên hãy đọc phần 1 và 2 trước khi viết mã.
 
 ## 1. Ba biến nhiệt độ ngày
 
@@ -93,7 +93,7 @@ for name in daily:
 | `tn90p` | % số ngày Tmin > phân vị 90 của Tmin | `calculate_percentile_days(tasmin, ref, name="tn90p")` |
 | `tn10p` | % số ngày Tmin < phân vị 10 của Tmin | `calculate_percentile_days(tasmin, ref, name="tn10p")` |
 | `csdi` | số ngày thuộc đợt từ 6 ngày có Tmin < phân vị 10 | `calculate_csdi(tasmin, ref)` |
-| `aep_tnn` | GEV khớp với chuỗi `tnn`, phía thấp | `calculate_aep(result["tnn"], [5, 10], is_lowest=True)` |
+| `aep_tnn` | GEV khớp với chuỗi `tnn`, phía thấp | `calculate_aep(result["tnn"], [5, 10])` |
 
 ### Dùng cả hai, hoặc dùng Tmean
 
@@ -105,7 +105,7 @@ for name in daily:
 
 - `result` là kết quả của `calculate_temperature_extreme`. AEP cần ít nhất 20 năm hợp lệ.
 - `ref` là thời kỳ tham chiếu, ví dụ `(1981, 2010)`, nên dài ít nhất 30 năm. Các ngưỡng 35, 20, 15 °C đổi được bằng `threshold`.
-- **Bạn phải tự đưa đúng biến:** hàm không biết chuỗi đưa vào là Tmax hay Tmin. Các hàm đều nằm trong `climate_indicate`.
+- **Đưa đúng biến:** `calculate_hot_days(data["tasmin"])` là lỗi, vì mảng do climate-indicate đọc mang tên `tasmin`. Với mảng không tên, hoặc mang tên lạ như `t2m`, bạn phải tự kiểm tra. Các hàm đều nằm trong `climate_indicate`.
 
 ## 4. Quy tắc tính
 
@@ -137,7 +137,7 @@ ref = (1981, 2010)
 txx = ci.calculate_temperature_extreme(data["tasmax"], name="txx")
 tnn = ci.calculate_temperature_extreme(data["tasmin"], name="tnn")
 tx90p = ci.calculate_percentile_days(data["tasmax"], ref, name="tx90p")
-aep_tnn = ci.calculate_aep(tnn["tnn"], [5], is_lowest=True)
+aep_tnn = ci.calculate_aep(tnn["tnn"], [5])     # the name tnn chooses the low side
 print(txx["txx"].sel(station="DEMO1", time="2004").values)
 print(aep_tnn["aep_tnn"].to_pandas())
 ```
@@ -157,7 +157,7 @@ Kết quả của `DEMO1`, năm 2004:
 
 `dtr` = 8,1 °C, trong khi `txx` − `tnn` = 28,0 °C. AEP dùng cả 34 năm, 1981–2014.
 
-**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi đọc cả hai biến cùng lúc, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; với YAML, chạy thử `../climate-example/swapped.yaml` để xem. Nếu chỉ đọc một biến, hoặc đưa nhầm biến vào hàm, chương trình **không** phát hiện được. Vì vậy nên đọc cả hai.
+**Nếu khai báo ngược Tmax và Tmin**, cùng năm đó sẽ cho `txx` = 31,2 °C, `tnn` = 18,6 °C, `hot_days` = 0. Khi đọc cả hai biến cùng lúc, chương trình dừng và báo tên trạm nếu quá nửa số ngày có Tmax < Tmin; với YAML, chạy thử `../climate-example/swapped.yaml` để xem. Nếu chỉ đọc một biến và khai báo nhầm cột, chương trình **không** phát hiện được. Vì vậy nên đọc cả hai.
 
 ## 6. Tìm ngày đáng ngờ trước khi dùng kết quả
 

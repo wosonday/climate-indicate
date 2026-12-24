@@ -8,7 +8,7 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 
 | Tên | Đại lượng | Đơn vị sau khi đọc | Giá trị làm chương trình dừng |
 |---|---|---|---|
-| `pr` | Mưa ngày | mm/ngày | dưới -0,01 hoặc vô hạn |
+| `pr` | Mưa ngày | mm/ngày | dưới -0,01 hoặc trên 3.000 |
 | `tasmax`, `tasmin`, `tas` | Nhiệt độ cao nhất, thấp nhất, trung bình ngày | °C | ngoài -90 đến 60 |
 | `hurs` | Độ ẩm tương đối trung bình ngày | % | ngoài 0 đến 105 |
 | `q` | Lưu lượng trung bình ngày | m³/s | ngoài 0 đến 400.000 |
@@ -16,6 +16,8 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 | `heat_index_hourly` | Heat Index giờ cao nhất trong ngày | °C | ngoài -90 đến 100 |
 
 - Đơn vị khác được đổi tự động, ví dụ `K` sang °C hoặc `kg m-2 s-1` sang mm/ngày. Thiếu đơn vị thì chương trình dừng.
+- Mưa ghi bằng lượng (`mm`, `m`, `kg m-2`) được hiểu là tổng của ngày đó.
+- Giới hạn mưa 3.000 mm/ngày để bắt đơn vị sai và mã như `9999`. Kỷ lục thế giới khoảng 1.825 mm trong 24 giờ.
 - Mưa từ -0,01 đến 0 được đặt thành 0. Độ ẩm từ 100 đến 105% được đặt thành 100%.
 - Độ ẩm ghi `%` mà không giá trị nào vượt 1,5 làm chương trình dừng, vì có lẽ là tỷ số 0–1. Khi đó khai báo đơn vị `"1"`.
 - Trạm hoặc ô có `tasmax` thấp hơn `tasmin` ở hơn nửa số ngày làm chương trình dừng.
@@ -24,7 +26,7 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 
 ## Trạm: thư mục CSV
 
-Mỗi trạm một tệp `<id>.csv`, mã hóa UTF-8, có cột `date` (`YYYY-MM-DD` hoặc `YYYYMMDD`) và một cột cho mỗi biến. Giá trị thiếu để trống hoặc ghi `NA`.
+Mỗi trạm một tệp `<id>.csv`, mã hóa UTF-8, có cột `date` (`YYYY-MM-DD` hoặc `YYYYMMDD`) và một cột cho mỗi biến. Hai cột cùng tên là lỗi nếu cột đó được đọc. Giá trị thiếu để trống hoặc ghi `NA`.
 
 Danh sách trạm là một tệp CSV khác, liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
 
@@ -53,7 +55,10 @@ Tham số `stations` là tùy chọn. Khi có, kết quả có thêm tọa độ
 
 ## Lưới: NetCDF
 
-Mọi biến trong một tệp, hoặc mỗi biến một tệp. Các biến phải cùng ngày và cùng ô. Lịch của tệp (`noleap`, `360_day`) được giữ nguyên.
+Đọc được cả NetCDF4 và NetCDF3. Mọi biến trong một tệp, hoặc mỗi biến một tệp.
+
+- Các biến phải cùng ngày và cùng ô. Nếu lưới không có trục tọa độ mà ghi vị trí từng ô bằng biến phụ, tên các biến phụ đó phải giống nhau giữa các tệp, ví dụ cùng là `lat`, `lon`.
+- Trục thời gian tên là `time`, hoặc `valid_time` như trong tệp ERA5 mới. Lịch của tệp (`noleap`, `360_day`) được giữ nguyên.
 
 ```python
 with ci.read_netcdf("humidity.nc", tas="t2m", hurs="rh") as grid:
@@ -75,9 +80,14 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp |
 | `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, như `pr=("pr", "mm d-1")`, hoặc sửa đơn vị viết sai |
 | `no column for station` | Danh sách trạm có mã không phải là một cột của tệp |
-| `outside`, `negative precipitation` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`; để ô trống hoặc `NA` |
+| `outside` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`, `9999` hoặc đơn vị khai báo sai; mã thiếu thì để ô trống hoặc ghi `NA` |
+| `may be fractions` | Độ ẩm là tỷ số 0–1: khai báo đơn vị `"1"` |
 | `are the two swapped?` | `tasmax` và `tasmin` có thể bị khai báo ngược |
 | `rows have more fields than the header` | Tệp CSV có dấu phẩy thập phân hoặc thừa cột |
+| `more than one column` | Tệp CSV có hai cột cùng tên; đổi tên hoặc xóa một cột |
+| `not UTF-8 text` | Lưu lại tệp CSV bằng mã hóa UTF-8 (trong Excel: "CSV UTF-8") |
+| `has no dates` | Trục thời gian của tệp NetCDF chỉ có số thứ tự, không có ngày |
+| `Cannot compare cells` | Hai tệp đặt tên tọa độ khác nhau, như `lat` và `nav_lat`; đổi cho giống nhau |
 | `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |
 
 ## Độ ẩm từ ERA5-Land

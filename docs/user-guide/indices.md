@@ -47,6 +47,7 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 | `csdi` (R) | `calculate_csdi(tasmin, ref)` | `tasmin` | Số ngày nằm trong chuỗi từ 6 ngày thấp hơn phân vị 10 | ngày | |
 
 - Mỗi ngày trong năm có phân vị riêng, lấy từ 5 ngày quanh nó trong thời kỳ tham chiếu. Cần 80% giá trị; nếu không, năm chứa ngày đó cho `NaN`.
+- Ngày được đánh số thứ tự trong năm, từ 1 đến 366. Khi thời kỳ tham chiếu có năm nhuận, xclim tính 365 phân vị rồi giãn đều ra 366 ngày. Vì vậy ngày 366 (31/12 của năm nhuận) dùng phân vị của ngày 365, và các ngày khác xê dịch chưa đến một ngày.
 - Không dùng bootstrap, nên trị số trong chính thời kỳ tham chiếu hơi lệch.
 - Với `wsdi`, `csdi`, chuỗi vắt qua đầu năm chia cho mỗi năm phần ngày của nó.
 
@@ -60,7 +61,7 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 
 - Kết quả chính dùng trung bình ngày, nên thấp hơn giá trị lúc nóng nhất buổi trưa.
 - Nếu đưa thêm `vpd_hourly` hoặc `heat_index_hourly`, kết quả có thêm các cột `*_hourly*`. Kết quả chính không đổi, và hai nguồn không bù cho nhau.
-- Heat Index theo cách của Cơ quan Thời tiết Hoa Kỳ (hồi quy Rothfusz có hiệu chỉnh). Nó không xác định từ 20 °C trở xuống; những ngày đó hợp lệ nhưng không được đếm.
+- Heat Index theo cách của Cơ quan Thời tiết Hoa Kỳ (hồi quy Rothfusz có hiệu chỉnh). Nó không xác định từ 20 °C trở xuống; những ngày đó hợp lệ nhưng không được đếm. Khi Heat Index dưới khoảng 27 °C, trị số có thể lệch tới 1 °C so với cách gốc, vì xclim rút gọn bước đầu của công thức; điều này không ảnh hưởng số ngày trên ngưỡng 41 °C.
 
 ## Hạn: SPI và SRI
 
@@ -72,6 +73,7 @@ Cách đọc tên và chọn biến: [temperature-indices.md](../temperature-ind
 
 - Tháng thiếu dù một ngày cho `NaN`, kéo theo mọi cửa sổ chứa tháng đó. Cột `_valid_fraction` là tỷ lệ ngày hợp lệ của cửa sổ.
 - Với cả SPI và SRI, một tháng lịch cho `NaN` ở mọi năm khi có dưới 80% số năm tham chiếu hợp lệ, hoặc khi tổng tích lũy bằng 0 ở hơn nửa số năm tham chiếu hợp lệ (nếu không, tháng khô sẽ có trị số dương, tức là "ẩm").
+- Tháng lịch có tổng tích lũy giống hệt nhau ở mọi năm tham chiếu, như lưu lượng xả cố định của hồ chứa, cũng cho `NaN`: không có mức dao động nào để so sánh.
 - Cột của `*_drought`: `_months`, `_severe_months`, `_extreme_months` (số tháng từ -1, -1,5, -2 trở xuống), `_longest` (đợt dài nhất từ -1 trở xuống, tháng), `_severity` (tổng độ lớn của các tháng đó), `_lowest` và `_missing_months`. Năm có tháng không xác định cho `NaN`.
 
 ## Dòng chảy (`q`)
@@ -103,10 +105,11 @@ AEP 5% là trị số có 5% khả năng bị vượt trong một năm bất k�
 | `aep_rx1day`, `aep_rx3day`, `aep_rx5day` | `calculate_aep(rx1day["rx1day"], percent)` | `rx1day`, `rx3day`, `rx5day` | cao |
 | `aep_txx` | `calculate_aep(txx["txx"], percent)` | `txx` | cao |
 | `aep_q_max`, `aep_q3max`, `aep_q7max` | `calculate_aep(q_max["q_max"], percent)` | `q_max`, `q3max`, `q7max` | cao |
-| `aep_tnn` | `calculate_aep(tnn["tnn"], percent, is_lowest=True)` | `tnn` | thấp |
-| `aep_q7min`, `aep_q30min` | `calculate_aep(q7min["q7min"], percent, is_lowest=True)` | `q7min`, `q30min` | thấp; `aep_q7min` 10% là 7Q10 |
+| `aep_tnn` | `calculate_aep(tnn["tnn"], percent)` | `tnn` | thấp |
+| `aep_q7min`, `aep_q30min` | `calculate_aep(q7min["q7min"], percent)` | `q7min`, `q30min` | thấp; `aep_q7min` 10% là 7Q10 |
 
 - Tùy chọn: `percent`, mặc định `[1, 2, 5, 10, 20, 50]`; `period`, ví dụ `[1981, 2010]`, ít nhất 20 năm, mặc định mọi năm. Trong tên hàm trên, `rx1day`, `txx`… là kết quả của hàm tính trị số năm tương ứng.
+- Phía được chọn theo tên chuỗi: `tnn`, `txn`, `q_min`, `q7min`, `q30min`… lấy phía thấp, tức là khả năng một năm bằng hoặc thấp hơn trị số đó; mọi tên khác lấy phía cao. `is_lowest=True` hoặc `False` để tự chọn.
 - Phân phối GEV khớp bằng L-moments. Dưới 20 năm hợp lệ cho `NaN`; cột `_years` ghi số năm đã dùng.
 - Trị số hiếm hơn nhiều so với độ dài chuỗi (như 1% từ 30 năm) là ngoại suy, sai số lớn. Chương trình không cho khoảng tin cậy.
 - `q5` nói về % số **ngày** trong năm, AEP nói về % số **năm**.
