@@ -346,8 +346,9 @@ def _is_same_coordinate(ours: xr.Variable, theirs: xr.Variable) -> bool:
     if "f" not in kinds or not kinds <= set("iuf"):
         return pd.Index(left).equals(pd.Index(right))  # empty cells are equal here
     # Two cells of an axis can be closer than the margin.
-    is_axis = isinstance(ours, xr.IndexVariable)
-    if is_axis and not np.array_equal(np.argsort(left), np.argsort(right)):
+    if isinstance(ours, xr.IndexVariable) and not np.array_equal(
+        np.argsort(left, stable=True), np.argsort(right, stable=True)
+    ):
         return False
     return np.allclose(left, right, rtol=0, atol=_POSITION_MARGIN, equal_nan=True)
 
