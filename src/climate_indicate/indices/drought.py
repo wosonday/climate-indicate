@@ -15,7 +15,6 @@ from climate_indicate.indices.common import (
 from climate_indicate.quality import (
     calculate_valid_fraction,
     check_daily_axis,
-    check_precipitation_units,
     check_reference_coverage,
     check_units,
     get_year_start_freq,
@@ -37,7 +36,7 @@ def _calculate_monthly_sums(daily: xr.DataArray) -> tuple[xr.DataArray, xr.DataA
 def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     """Return rainfall in mm for complete calendar months and NaN otherwise."""
     check_daily_axis(pr)
-    check_precipitation_units(pr)
+    check_units(pr, "mm d-1")
     pr = validate_rain_values(pr)
     totals, _ = _calculate_monthly_sums(pr)
     return totals.assign_attrs(units="mm")
@@ -80,7 +79,7 @@ def calculate_spi(
 ) -> xr.Dataset:
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
     check_daily_axis(pr)
-    check_precipitation_units(pr)
+    check_units(pr, "mm d-1")
     return _standardize(validate_rain_values(pr), scales, reference_period, "spi")
 
 

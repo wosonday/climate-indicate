@@ -33,12 +33,12 @@ def pr() -> xr.DataArray:
 
 
 def test_monthly_total_requires_units(pr: xr.DataArray) -> None:
-    with pytest.raises(ValueError, match="precipitation units"):
+    with pytest.raises(ValueError, match="Expected units 'mm d-1', got None"):
         calculate_monthly_total(pr.drop_attrs())
 
 
 def test_spi_requires_units_before_reference_check(pr: xr.DataArray) -> None:
-    with pytest.raises(ValueError, match="precipitation units"):
+    with pytest.raises(ValueError, match="Expected units 'mm d-1', got None"):
         calculate_spi(pr.drop_attrs(), [1], (1961, 1990))
 
 

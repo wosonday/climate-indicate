@@ -13,7 +13,7 @@ from climate_indicate.indices.common import (
 )
 from climate_indicate.quality import (
     check_daily_axis,
-    check_precipitation_units,
+    check_units,
     count_missing_days,
     get_year_start_freq,
     validate_rain_values,
@@ -25,7 +25,7 @@ WET_DAY = 1.0 * (1 - THRESHOLD_MARGIN)
 
 def _prepare_rain(pr: xr.DataArray) -> xr.DataArray:
     check_daily_axis(pr)
-    check_precipitation_units(pr)
+    check_units(pr, "mm d-1")
     return validate_rain_values(pr).astype(float)
 
 

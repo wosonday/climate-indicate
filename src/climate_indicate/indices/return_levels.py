@@ -9,6 +9,7 @@ from scipy.special import gamma
 from scipy.stats import genextreme
 
 from climate_indicate.indices.common import gather_time
+from climate_indicate.quality import check_array
 
 MIN_YEARS = 20
 _GUMBEL_LIMIT = 1e-6
@@ -69,6 +70,7 @@ def calculate_aep(
     years in period, named by the year they start in, or to all years. Fewer than 20
     valid years give NaN.
     """
+    check_array(yearly)
     units = yearly.attrs.get("units")
     if units not in ("degC", "mm", "m3 s-1"):
         raise ValueError(f"AEP needs units degC, mm or m3 s-1, got {units!r}")

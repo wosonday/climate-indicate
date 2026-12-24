@@ -64,35 +64,58 @@ def test_unparseable_file_units_without_declaration_raise() -> None:
         standardize_precipitation(daily([1.0], units="var_unit"))
 
 
-@pytest.mark.parametrize("units", ["var_unit", "mm/(day", "mm", "degC"])
+@pytest.mark.parametrize("units", ["var_unit", "mm/(day", "m3 s-1", "degC"])
 def test_invalid_declared_units_raise(units: str) -> None:
     with pytest.raises(ValueError, match="units") as error:
         standardize_precipitation(daily([1.0]).drop_attrs(), units)
     assert units in str(error.value)
 
 
-@pytest.mark.parametrize("units", ["mm", "degC"])
+@pytest.mark.parametrize("units", ["m3 s-1", "degC"])
 @pytest.mark.parametrize("declared", [None, "mm d-1"])
 def test_wrong_file_dimension_raises(units: str, declared: str | None) -> None:
     with pytest.raises(ValueError, match=units):
         standardize_precipitation(daily([1.0], units=units), declared)
 
 
-@pytest.mark.parametrize("value", [np.inf, -np.inf])
-def test_infinite_precipitation_names_affected_stations(value: float) -> None:
+@pytest.mark.parametrize(
+    ("units", "value"), [("mm", 5.0), ("cm", 0.5), ("m", 0.005), ("kg m-2", 5.0)]
+)
+def test_rain_amount_is_the_total_of_its_day(units: str, value: float) -> None:
+    from_file = standardize_precipitation(daily([value], units=units))
+    declared = standardize_precipitation(daily([value]).drop_attrs(), units)
+    for out in (from_file, declared):
+        assert out.values == pytest.approx([5.0])
+        assert out.attrs["units"] == "mm d-1"
+
+
+def test_declared_rate_agrees_with_an_amount_in_the_file() -> None:
+    rain = daily([5.0], units="mm")
+    assert standardize_precipitation(rain, "mm d-1").item() == pytest.approx(5)
+    with pytest.raises(ValueError, match="file units m conflict"):
+        standardize_precipitation(daily([5.0], units="m"), "mm d-1")
+
+
+def test_depth_labelled_as_flux_is_found() -> None:
+    with pytest.raises(ValueError, match="outside .* 3000 mm d-1"):
+        standardize_precipitation(daily([0.0, 5.0], units="kg m-2 s-1"))
+
+
+@pytest.mark.parametrize("value", [np.inf, -np.inf, 3001.0])
+def test_impossible_precipitation_names_affected_stations(value: float) -> None:
     pr = xr.DataArray(
         [[np.nan, value, value]],
         dims=("time", "station"),
         coords={"station": ["ST01", "ST02", "ST03"]},
         attrs={"units": "mm d-1"},
     ).chunk(station=1)
-    with pytest.raises(ValueError, match="infinite.*ST02.*ST03") as error:
+    with pytest.raises(ValueError, match="outside .*ST02, ST03") as error:
         standardize_precipitation(pr)
     assert "ST01" not in str(error.value)
 
 
 def test_missing_code_raises() -> None:
-    with pytest.raises(ValueError, match="negative"):
+    with pytest.raises(ValueError, match="outside -0.01"):
         standardize_precipitation(daily([1.0, -99.0]))
 
 
@@ -115,7 +138,7 @@ def test_missing_code_names_only_the_affected_station() -> None:
 
 
 def test_negative_flux_is_detected_after_conversion() -> None:
-    with pytest.raises(ValueError, match="negative"):
+    with pytest.raises(ValueError, match="outside -0.01"):
         standardize_precipitation(daily([-1 / 86400], units="kg m-2 s-1"))
 
 

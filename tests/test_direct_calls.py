@@ -5,6 +5,7 @@ from functools import partial
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 import xarray as xr
 
@@ -34,15 +35,13 @@ def _create_rain() -> xr.DataArray:
 
 @pytest.mark.parametrize("index", INDICES)
 @pytest.mark.parametrize("use_dask", [False, True])
-@pytest.mark.parametrize(("bad", "message"), [(-99, "negative"), (np.inf, "infinite")])
-def test_bad_value_raises(
-    index: Index, use_dask: bool, bad: float, message: str
-) -> None:
+@pytest.mark.parametrize("bad", [-99, np.inf, 3001])
+def test_bad_value_raises(index: Index, use_dask: bool, bad: float) -> None:
     pr = _create_rain()
     pr[10] = bad
     if use_dask:
         pr = pr.chunk({"time": 1000})
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=r"precipitation .*outside -0\.01 to 3000"):
         index(pr).compute()
 
 
@@ -123,3 +122,49 @@ def test_swapped_arguments_of_dtr_are_rejected() -> None:
     with pytest.raises(ValueError, match="Expected tasmin, got tasmax"):
         ci.calculate_dtr(tasmax, tasmin)
     assert ci.calculate_dtr(tasmin, tasmax).dtr.item() == 10
+
+
+def test_highest_rain_on_record_is_accepted() -> None:
+    # About 1825 mm fell in one day on Reunion in 1966.
+    pr = _create_daily(1825, "mm d-1", "pr")
+    assert ci.calculate_rx_nday(pr, days=1).rx1day.item() == 1825
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        ci.calculate_prcptot,
+        ci.calculate_hot_days,
+        ci.calculate_hurs_mean,
+        ci.calculate_q_mean,
+        ci.standardize_daily_time,
+        ci.standardize_precipitation,
+        partial(ci.calculate_aep, percent=[5]),
+    ],
+)
+@pytest.mark.parametrize(
+    "wrong", [np.ones(365), pd.Series(np.ones(365)), [1.0], None]
+)
+def test_input_must_be_an_xarray_array(function: Any, wrong: Any) -> None:
+    name = type(wrong).__name__
+    with pytest.raises(TypeError, match=rf"Expected an xarray\.DataArray, got {name}$"):
+        function(wrong)
+
+
+def test_whole_dataset_is_rejected_with_its_variables() -> None:
+    warm = _create_daily(30, "degC")
+    data: Any = xr.Dataset({"tasmax": warm, "tasmin": warm - 9})
+    with pytest.raises(TypeError, match="got Dataset; choose one of tasmax, tasmin$"):
+        ci.calculate_hot_days(data)
+
+
+def test_unit_and_axis_errors_name_the_function_that_helps() -> None:
+    with pytest.raises(ValueError, match="'degC', got 'K'; standardize_temperature"):
+        ci.calculate_hot_days(_create_daily(300, "K"))
+    with pytest.raises(ValueError, match="'%', got '1'; standardize_humidity"):
+        ci.calculate_hurs_mean(_create_daily(0.8, "1"))
+    with pytest.raises(ValueError, match="'mm d-1', got 'mm'; standardize_precipitation"):
+        ci.calculate_prcptot(_create_daily(3, "mm"))
+    gap = _create_daily(30, "degC").drop_sel(time="2001-05-05")
+    with pytest.raises(ValueError, match="daily time axis; standardize_daily_time"):
+        ci.calculate_hot_days(gap)

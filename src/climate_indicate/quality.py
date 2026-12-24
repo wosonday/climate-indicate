@@ -8,7 +8,7 @@ import pandas as pd
 import xarray as xr
 from pint import Unit
 from pint.errors import PintError
-from xclim.core.units import convert_units_to, units2pint
+from xclim.core.units import convert_units_to, pint2cfunits, units2pint
 
 _MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC"
 YEAR_START_FREQS = tuple(f"YS-{month}" for month in _MONTHS.split())
@@ -28,6 +28,8 @@ _TEMPERATURES = ("tasmax", "tasmin", "tas", "heat_index_hourly")
 _TEMPERATURE_RANGE = (-90, 60)
 TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
+# The record is about 1825 mm in a day; more means wrong units or a missing-value code.
+_RAIN_RANGE = (-0.01, 3000)
 # The largest river, the Amazon, stays below 400 000 m3/s.
 _DISCHARGE_RANGE = (0, 400_000)
 # Units and plausible range of daily values made from hourly data.
@@ -35,6 +37,23 @@ _HOURLY_RULES = {
     "vpd_hourly": ("kPa", 0.0, 20.0),
     "heat_index_hourly": ("degC", -90.0, 100.0),
 }
+_CONVERTERS = {
+    "mm d-1": "standardize_precipitation",
+    "degC": "standardize_temperature",
+    "%": "standardize_humidity",
+    "m3 s-1": "standardize_discharge",
+    "kPa": "standardize_hourly_summary",
+}
+
+
+def check_array(da: object) -> None:
+    """Require an xarray array, the input of all index functions."""
+    if isinstance(da, xr.DataArray):
+        return
+    hint = ""
+    if isinstance(da, xr.Dataset):
+        hint = f"; choose one of {', '.join(map(str, da.data_vars))}"
+    raise TypeError(f"Expected an xarray.DataArray, got {type(da).__name__}{hint}")
 
 
 def _parse_units(
@@ -47,6 +66,8 @@ def _parse_units(
             return None
         raise ValueError(f"Invalid {name} units {units!r}{hint}") from error
     contexts = ("hydro",) if name == "pr" else ()
+    if name == "pr" and parsed.is_compatible_with(units2pint("mm"), *contexts):
+        parsed /= units2pint("d")  # an amount is the total of its day
     if not units.strip() or not parsed.is_compatible_with(
         units2pint(target), *contexts
     ):
@@ -58,6 +79,7 @@ def _convert_units(
     da: xr.DataArray, name: str, target: str, declared_units: str | None
 ) -> tuple[xr.DataArray, bool]:
     """Resolve source units and report whether the source already uses the target."""
+    check_array(da)
     file_units = da.attrs.get("units")
     declared = (
         _parse_units(declared_units, name, target)
@@ -81,7 +103,7 @@ def _convert_units(
     source = parsed if parsed is not None else declared
     if source is None:
         raise ValueError(f"Missing {name} units{hint}")
-    da = da.assign_attrs(units=file_units if parsed is not None else declared_units)
+    da = da.assign_attrs(units=pint2cfunits(source))
     converted = convert_units_to(
         da, target, context="hydro" if name == "pr" else "none"
     )
@@ -120,15 +142,12 @@ def _check_range(da: xr.DataArray, limits: tuple[float, float], message: str) ->
 def standardize_precipitation(
     da: xr.DataArray, declared_units: str | None = None
 ) -> xr.DataArray:
-    """Convert to mm d-1 and reject infinities and values below -0.01 mm d-1."""
+    """Convert to mm d-1 and reject values outside -0.01 to 3000 mm d-1.
+
+    An amount, such as mm or kg m-2, is the total of its day.
+    """
     pr, _ = _convert_units(da, "pr", "mm d-1", declared_units)
-    _check_values(
-        pr,
-        {
-            "Found infinite precipitation (pr)": abs(pr) == np.inf,
-            "Found negative precipitation (pr) below -0.01 mm d-1": pr < -0.01,
-        },
-    )
+    _check_range(pr, _RAIN_RANGE, "Found precipitation (pr) outside {} to {} mm d-1")
     return pr.clip(min=0, keep_attrs=True)
 
 
@@ -176,23 +195,10 @@ def validate_hourly_summary(da: xr.DataArray, name: str) -> xr.DataArray:
     return _validate_range(da, low, high, f"{name} ({units})")
 
 
-def _validate_rain_block(values: np.ndarray) -> np.ndarray:
-    if np.isinf(values).any():
-        raise ValueError("Found infinite precipitation")
-    if (values < -0.01).any():
-        raise ValueError("Found negative precipitation below -0.01 mm d-1")
-    return np.clip(values, 0, None)
-
-
 def validate_rain_values(pr: xr.DataArray) -> xr.DataArray:
-    """Apply the value rules block by block; lazy input raises when computed."""
-    return xr.apply_ufunc(
-        _validate_rain_block,
-        pr,
-        dask="parallelized",
-        output_dtypes=[pr.dtype],
-        keep_attrs=True,
-    )
+    """Reject impossible rain and set tiny negatives to 0; lazy input raises when computed."""
+    checked = _validate_range(pr, *_RAIN_RANGE, "precipitation (mm d-1)")
+    return checked.clip(min=0, keep_attrs=True)
 
 
 def standardize_discharge(
@@ -243,13 +249,17 @@ def validate_humidity_values(hurs: xr.DataArray) -> xr.DataArray:
 
 def check_daily_axis(pr: xr.DataArray) -> None:
     """Require consecutive daily timestamps in the source calendar."""
+    check_array(pr)
     dates = pr.indexes.get("time")
     if (
         not isinstance(dates, (pd.DatetimeIndex, xr.CFTimeIndex))
         or dates.empty
         or not np.all((dates[1:] - dates[:-1]) == timedelta(days=1))
     ):
-        raise ValueError("Expected a continuous daily time axis")
+        raise ValueError(
+            "Expected a continuous daily time axis; standardize_daily_time adds "
+            "absent days as NaN"
+        )
 
 
 def check_variable(da: xr.DataArray, expected: str) -> None:
@@ -258,13 +268,6 @@ def check_variable(da: xr.DataArray, expected: str) -> None:
         raise ValueError(
             f"Expected {expected}, got {da.name}; rename the array if it is the right one"
         )
-
-
-def check_precipitation_units(pr: xr.DataArray) -> None:
-    """Require daily precipitation units to be normalized to mm d-1."""
-    units = pr.attrs.get("units")
-    if units != "mm d-1":
-        raise ValueError(f"Expected precipitation units 'mm d-1', got {units!r}")
 
 
 def rename_cell_coordinates(da: xr.DataArray) -> xr.DataArray:
@@ -335,6 +338,7 @@ def check_reference_coverage(
 
 def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
     """Sort by day, reject duplicate dates and fill absent days with NaN."""
+    check_array(da)
     daily = da.assign_coords(time=da.time.dt.floor("D")).sortby("time")
     dates = daily.indexes["time"]
     duplicates = dates.duplicated()
@@ -388,4 +392,6 @@ def check_units(da: xr.DataArray, expected: str) -> None:
     """Require units already normalized by the reader."""
     units = da.attrs.get("units")
     if units != expected:
-        raise ValueError(f"Expected units {expected!r}, got {units!r}")
+        raise ValueError(
+            f"Expected units {expected!r}, got {units!r}; {_CONVERTERS[expected]} converts them"
+        )
