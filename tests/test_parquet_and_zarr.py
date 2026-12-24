@@ -52,12 +52,16 @@ def test_station_files_are_csv_or_parquet(tmp_path: Path, flow: pd.DataFrame) ->
     for station in flow:
         flow[[station]].set_axis(["flow"], axis="columns").to_csv(tmp_path / f"{station}.csv")
     expected = ci.read_stations(tmp_path, stations, q=("flow", "l s-1"))
-    pd.read_csv(tmp_path / "B.csv").to_parquet(tmp_path / "B.parquet")
+    # The hour of a day can differ between stations.
+    noon = flow[["B"]].set_axis(["flow"], axis="columns")
+    noon.set_axis(flow.index + pd.Timedelta(hours=12)).to_parquet(tmp_path / "B.parquet")
     with pytest.raises(ValueError, match=r"both B\.csv and B\.parquet"):
         ci.read_stations(tmp_path, stations, q=("flow", "l s-1"))
     (tmp_path / "B.csv").unlink()
     result = ci.read_stations(tmp_path, stations, q=("flow", "l s-1"))
     xr.testing.assert_identical(result, expected)
+    with pytest.raises(ValueError, match=r"^B\.parquet: "):  # the list is a CSV file
+        ci.read_stations(tmp_path, tmp_path / "B.parquet", q=("flow", "l s-1"))
     (tmp_path / "B.parquet").unlink()
     with pytest.raises(FileNotFoundError, match=r"no B\.csv or B\.parquet"):
         ci.read_stations(tmp_path, stations, q=("flow", "l s-1"))
@@ -167,19 +171,25 @@ def test_days_of_an_absent_part_are_missing(
 
 @pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize(
-    ("version", "encoding"),
-    [(3, PACKED), (3, {"dtype": "int16"}), (2, {"dtype": "int16"})],
+    ("version", "encoding", "value"),
+    [
+        (3, PACKED, "0"),
+        (3, PACKED | {"add_offset": 16.5}, "16.5"),
+        (3, {"dtype": "int16"}, "0"),
+        (2, {"dtype": "int16"}, "0"),
+    ],
 )
-def test_absent_parts_that_read_as_zero_give_a_warning(
-    tmp_path: Path, version: Any, encoding: dict[str, Any]
+def test_absent_parts_that_read_as_a_number_give_a_warning(
+    tmp_path: Path, version: Any, encoding: dict[str, Any], value: str
 ) -> None:
     store = _write_store(tmp_path, version, encoding)
     ci.read_zarr(store, pr="tp")
     for part in _get_parts(store)[1:]:
         part.unlink()
-    message = r"rain\.zarr: 2 of 3 parts of 'tp' are absent and read as 0"
-    with pytest.warns(UserWarning, match=message):
+    message = rf"rain\.zarr: 2 of 3 parts of 'tp' are absent and read as {value};"
+    with pytest.warns(UserWarning, match=message) as warnings:
         ci.read_zarr(store, pr="tp")
+    assert [warning.filename for warning in warnings] == [__file__]
 
 
 def test_zarr_errors_name_the_store(tmp_path: Path) -> None:

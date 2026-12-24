@@ -55,6 +55,7 @@ q = ci.prepare(flow, "q", "l s-1", time=days)  # converted to m3 s-1
 - **pandas:** chỉ mục (index) của bảng là ngày. Bảng dài, mỗi dòng là một trạm và một ngày, thì xoay trước: `long.pivot(index="date", columns="station", values="rain")`.
 - **NumPy:** với nhiều trạm, nên đổi thành bảng pandas để kết quả mang mã trạm.
 - **xarray:** chiều thời gian tên là `time` hoặc `valid_time`. Đơn vị lấy từ thuộc tính `units`, chỉ cần ghi khi mảng không có.
+- **Số liệu theo giờ:** tính giá trị ngày trước, theo [cách này](../temperature-indices.md#chỉ-có-số-liệu-giờ).
 - **Số liệu trên mạng:** mở bằng `xr.open_zarr(url)` hoặc `xr.open_dataset(url)`, rồi đưa từng biến vào `prepare`.
 
 ### Từ tệp

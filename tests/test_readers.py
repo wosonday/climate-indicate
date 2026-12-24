@@ -63,12 +63,24 @@ def test_csv_empty_coordinate_raises(csv_config: InputConfig, coords: str) -> No
         read_dataset(csv_config)
 
 
-def test_csv_empty_elevation_is_allowed(csv_config: InputConfig) -> None:
+def test_csv_name_and_elevation_can_be_empty(csv_config: InputConfig) -> None:
     assert csv_config.path is not None
     (csv_config.path / "stations.csv").write_text(
-        "id,name,lat,lon,elev\n007,Huế,16.5,107.6,\n", encoding="utf-8"
+        "id,name,lat,lon,elev\n007,,16.5,107.6,\n", encoding="utf-8"
     )
-    assert np.isnan(read_dataset(csv_config).elev.item())
+    data = read_dataset(csv_config)
+    assert np.isnan(data.elev.item())
+    assert data["name"].item() == ""
+
+
+@pytest.mark.parametrize("second", ["", "007"])
+def test_csv_station_list_needs_different_ids(csv_config: InputConfig, second: str) -> None:
+    assert csv_config.path is not None
+    (csv_config.path / "stations.csv").write_text(
+        f"id,name,lat,lon\n007,Huế,16.5,107.6\n{second},Ba,13,109\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"^stations\.csv: missing or duplicate station ID"):
+        read_dataset(csv_config)
 
 
 @pytest.mark.parametrize("column", ["id", "name", "lat", "lon"])

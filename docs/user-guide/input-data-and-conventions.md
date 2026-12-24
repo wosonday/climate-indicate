@@ -112,7 +112,7 @@ with ci.read_zarr("rain.zarr", pr="tp") as grid:
 | `Expected 2 fields in line 5, saw 3` | Dòng đó của tệp CSV có dấu phẩy thập phân hoặc thừa cột. Nếu là `Expected 1 fields`, tệp ngăn cột bằng dấu khác, như `;`; lưu lại với dấu phẩy |
 | `more than one column` | Tệp CSV có hai cột cùng tên; đổi tên hoặc xóa một cột |
 | `not UTF-8 text` | Lưu lại tệp CSV bằng mã hóa UTF-8 (trong Excel: "CSV UTF-8") |
-| `dates must be YYYY-MM-DD` | Ngày viết kiểu khác, như `31/12/2001`, hoặc có ô ngày bị trống |
+| `dates must be YYYY-MM-DD` | Ngày viết kiểu khác, như `31/12/2001`, có ô ngày bị trống, hoặc ngày trong tệp Parquet kèm múi giờ |
 | `both ... and ...; keep one` | Một trạm có cả tệp `.csv` và tệp `.parquet`; giữ một tệp |
 | `no dates on the time axis` | Trục thời gian của tệp chỉ có số thứ tự, không có ngày |
 | `days or cells differ` | Các biến không cùng ngày hoặc cùng ô; phần sau của thông báo nêu trục bị lệch, như `time` hoặc `lat` |

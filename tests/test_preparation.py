@@ -71,11 +71,23 @@ def test_time_axis_of_a_grid_comes_first() -> None:
         ("x", "valid_time"),
         attrs={"units": "K"},
     )
-    tas = ci.prepare(grid + 273.15, "tas", "K")
+    # Forecast files keep the start of the run in a coordinate "time".
+    tas = ci.prepare((grid + 273.15).assign_coords(time=0), "tas", "K")
     assert tas.dims == ("time", "x")
     assert "lat" in tas.coords
     assert tas.indexes["time"].equals(DAYS)
     np.testing.assert_allclose(tas.values, values.T, atol=1e-9)
+
+
+@pytest.mark.parametrize("dtype", ["Float64", "Int64", "double[pyarrow]"])
+def test_empty_cells_of_pandas_types_are_missing(dtype: Any) -> None:
+    table = pd.DataFrame({"HUE": [1, None, 3], "HNI": [4, 5, None]}, DAYS[:3], dtype=dtype)
+    pr = ci.prepare(table, "pr", "mm d-1")
+    np.testing.assert_array_equal(pr.values, [[1, 4], [np.nan, 5], [3, np.nan]])
+    # A column chosen from a table with two levels has a pair as its name.
+    column = pd.concat({"rain": table}, axis=1)[("rain", "HUE")]
+    pr = ci.prepare(column, "pr", "mm d-1")
+    np.testing.assert_array_equal(pr.values, [1, np.nan, 3])
 
 
 @pytest.mark.parametrize("dtype", ["float64", "float32", "Float64", "object"])

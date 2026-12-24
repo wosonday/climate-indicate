@@ -133,9 +133,8 @@ def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarr
         "no stations",
         optional=("elev",),
     )
-    metadata = metadata.mask(metadata == "")  # a station can be called NA
     ids = metadata["id"]
-    if ids.isna().any() or ids.duplicated().any():
+    if (ids == "").any() or ids.duplicated().any():
         raise ValueError(f"{path.name}: missing or duplicate station ID")
     coordinates = {"name": ("station", metadata["name"].to_numpy())}
     for column in ("lat", "lon", "elev"):
