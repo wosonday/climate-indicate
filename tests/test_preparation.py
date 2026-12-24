@@ -179,20 +179,25 @@ def test_values_must_be_daily(days: pd.DatetimeIndex, message: str) -> None:
         ci.prepare(_create_table(days), "pr", "mm d-1")
 
 
-def test_hour_of_the_day_can_change() -> None:
-    # Midnight in a place with summer time, written in UTC: one step has 23 hours.
-    midnight = pd.date_range("2001-03-23", periods=5, tz="Europe/Paris")
-    table = _create_table(midnight.tz_convert("UTC").tz_localize(None))
-    pr = ci.prepare(table, "pr", "mm d-1")
+# Midnight in a place with summer time, in UTC: one step has 23 hours.
+SUMMER_TIME = pd.date_range("2001-03-23", periods=5, tz="Europe/Paris").tz_convert("UTC")
+LATER_EACH_DAY = DAYS + pd.to_timedelta(range(5), unit="h")
+
+
+@pytest.mark.parametrize("days", [SUMMER_TIME.tz_localize(None), LATER_EACH_DAY])
+def test_hour_of_the_day_can_change(days: pd.DatetimeIndex) -> None:
+    pr = ci.prepare(_create_table(days), "pr", "mm d-1")
     assert pr.sizes["time"] == 5
     np.testing.assert_array_equal(pr.sel(station="HUE").values, RAIN)
 
 
 @pytest.mark.parametrize("dtype", ["timestamp[us][pyarrow]", "date32[pyarrow]"])
 def test_dates_of_pyarrow_are_dates(dtype: Any) -> None:
-    table = _create_table(DAYS.to_series().astype(dtype).array)
+    days = DAYS.to_series().astype(dtype).array
     expected = ci.prepare(_create_table(), "pr", "mm d-1")
-    xr.testing.assert_identical(ci.prepare(table, "pr", "mm d-1"), expected)
+    xr.testing.assert_identical(ci.prepare(_create_table(days), "pr", "mm d-1"), expected)
+    pr = ci.prepare(np.array(RAIN), "pr", "mm d-1", time=days)
+    assert pr.indexes["time"].equals(expected.indexes["time"])
 
 
 def test_columns_must_be_stations_with_numbers() -> None:

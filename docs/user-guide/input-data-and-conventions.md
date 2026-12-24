@@ -22,11 +22,11 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 - Độ ẩm ghi `%` mà không giá trị nào vượt 1,5 làm chương trình dừng, vì có lẽ là tỷ số 0–1. Khi đó khai báo đơn vị `"1"`.
 - Trạm hoặc ô có `tasmax` thấp hơn `tasmin` ở hơn nửa số ngày làm chương trình dừng.
 - Ngày thiếu luôn là `NaN`, không bao giờ là 0. Ngày vắng mặt trong tệp cũng là ngày thiếu.
-- Ngày trùng nhau hoặc số liệu không theo ngày làm chương trình dừng.
+- Mỗi ngày có nhiều nhất một giá trị; giờ ghi kèm có thể khác nhau giữa các ngày. Số liệu giờ, số liệu tháng hoặc ngày trùng nhau làm chương trình dừng.
 
 ## Mã của giá trị thiếu
 
-Trong CSV, ô trống và `NA` là giá trị thiếu. Nếu số liệu dùng một con số để ghi giá trị thiếu, khai báo bằng `missing`, theo đơn vị gốc của số liệu. `prepare` và mọi hàm đọc đều có tham số này:
+Trong CSV, ô trống và `NA` là giá trị thiếu. Nếu số liệu dùng một con số để ghi giá trị thiếu, khai báo bằng `missing`, theo đơn vị gốc của số liệu. `prepare` và mọi hàm đọc đều có tham số này. Giá trị lệch mã dưới một phần triệu cũng được coi là mã, vì số 32 bit và số nén bị làm tròn.
 
 ```python
 import climate_indicate as ci
@@ -94,8 +94,9 @@ with ci.read_zarr("rain.zarr", pr="tp") as grid:
 ```
 
 - Cần gói `zarr`, xem [cài đặt](../../README.md#cài-đặt).
-- **Kho chép thiếu tệp không phải là lỗi.** Zarr coi một phần vắng mặt là phần chỉ chứa giá trị nền. Giá trị nền thường là `NaN`, nên các ngày đó thành ngày thiếu. Khi giá trị nền là một con số, như 0, chương trình cảnh báo `parts of ... are absent and read as 0`. Kho đủ tệp cũng có thể gặp cảnh báo này, vì nhiều công cụ không ghi những phần toàn số 0. Nếu kho được chép từ nơi khác, hãy so số tệp với bản gốc.
-- Kho trên mạng hoặc trong tệp zip: mở bằng `xr.open_zarr`, rồi đưa từng biến vào [`prepare`](python-api.md#từ-bảng-và-mảng). Cách này không có cảnh báo trên.
+- **Thiếu tệp chứa ngày hoặc vị trí là lỗi**, vì các giá trị sẽ nằm sai chỗ: `parts of 'time' are absent`. Hãy chép lại kho.
+- **Thiếu tệp chứa giá trị không phải là lỗi.** Zarr coi một phần vắng mặt là phần chỉ chứa giá trị nền. Giá trị nền thường là `NaN`, nên các ngày đó thành ngày thiếu. Khi giá trị nền là một con số, như 0, chương trình cảnh báo `parts of ... are absent and read as 0`. Kho đủ tệp cũng có thể gặp cảnh báo này, vì nhiều công cụ không ghi những phần toàn số 0. Nếu kho được chép từ nơi khác, hãy so số tệp với bản gốc.
+- Kho trên mạng hoặc trong tệp zip: mở bằng `xr.open_zarr`, rồi đưa từng biến vào [`prepare`](python-api.md#từ-bảng-và-mảng). Cách này không phát hiện kho thiếu tệp.
 
 ## Lỗi thường gặp
 
@@ -113,12 +114,14 @@ with ci.read_zarr("rain.zarr", pr="tp") as grid:
 | `more than one column` | Tệp CSV có hai cột cùng tên; đổi tên hoặc xóa một cột |
 | `not UTF-8 text` | Lưu lại tệp CSV bằng mã hóa UTF-8 (trong Excel: "CSV UTF-8") |
 | `dates must be YYYY-MM-DD` | Ngày viết kiểu khác, như `31/12/2001`, có ô ngày bị trống, hoặc ngày trong tệp Parquet kèm múi giờ |
+| `expected daily data` | Số liệu không phải mỗi ngày một giá trị. Số liệu giờ thì [tính giá trị ngày](../temperature-indices.md#chỉ-có-số-liệu-giờ) trước; ngày bị ghi hai lần thì xóa một dòng |
 | `both ... and ...; keep one` | Một trạm có cả tệp `.csv` và tệp `.parquet`; giữ một tệp |
 | `no dates on the time axis` | Trục thời gian của tệp chỉ có số thứ tự, không có ngày |
 | `days or cells differ` | Các biến không cùng ngày hoặc cùng ô; phần sau của thông báo nêu trục bị lệch, như `time` hoặc `lat` |
 | `Cannot compare cells` | Hai tệp đặt tên tọa độ khác nhau, như `lat` và `nav_lat`; đổi cho giống nhau |
 | `Only one input has labels` | Một bên có mã trạm hoặc trục tọa độ, bên kia không có; gắn cho cả hai |
 | `cannot be read as` | Tệp hoặc kho bị hỏng, tải dở dang, hoặc là loại khác. Tệp CDF-5 thì đổi sang NetCDF4 |
+| `parts of 'time' are absent` | Kho Zarr thiếu tệp chứa ngày hoặc vị trí; chép lại từ bản gốc |
 | `is a folder; read_zarr` | Kho Zarr là một thư mục: dùng `read_zarr`, không dùng `read_netcdf` |
 | `package is required`, `Import pyarrow failed` | Cài thêm `zarr` hoặc `pyarrow`, xem [cài đặt](../../README.md#cài-đặt) |
 | `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |

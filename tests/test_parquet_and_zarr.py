@@ -1,5 +1,6 @@
 """Parquet files of stations and Zarr stores of grids."""
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -47,14 +48,27 @@ def test_parquet_table_equals_csv(tmp_path: Path, flow: pd.DataFrame, dates: Any
     assert result.sizes["time"] == 5
 
 
-@pytest.mark.parametrize("dtype", ["float32", "Float64", "double[pyarrow]", "str"])
+@pytest.mark.parametrize(
+    "convert",
+    [
+        lambda flow: flow.astype("float32"),
+        lambda flow: flow.astype("Float64"),
+        lambda flow: flow.astype("double[pyarrow]"),
+        lambda flow: flow.astype(str).fillna("NA"),
+        lambda flow: flow.map(lambda value: None if np.isnan(value) else Decimal(value)),
+        lambda flow: flow.assign(B=None),
+    ],
+    ids=["float32", "nullable", "pyarrow", "text", "decimal", "empty"],
+)
 def test_columns_of_any_number_type_are_read(
-    tmp_path: Path, flow: pd.DataFrame, dtype: Any
+    tmp_path: Path, flow: pd.DataFrame, convert: Any
 ) -> None:
-    flow.to_csv(tmp_path / "flow.csv")
-    flow.astype(dtype).to_parquet(tmp_path / "flow.parquet")
+    table = convert(flow)
+    table.to_csv(tmp_path / "flow.csv")
+    table.to_parquet(tmp_path / "flow.parquet")
     result = _read_flow(tmp_path / "flow.parquet")
     xr.testing.assert_identical(result, _read_flow(tmp_path / "flow.csv"))
+    np.testing.assert_array_equal(result.sel(station="007"), [1.5, np.nan, 3, np.nan, 4])
 
 
 def test_station_files_are_csv_or_parquet(tmp_path: Path, flow: pd.DataFrame) -> None:
@@ -294,7 +308,10 @@ def test_absent_positions_are_an_error(tmp_path: Path, version: Any) -> None:
     places = {"station": ["A", "B"], "latitude": ("station", [16.0, 16.1])}
     for name in places:
         store = tmp_path / f"{name}.zarr"
-        grid.assign_coords(places).to_zarr(store, zarr_format=version, consolidated=False)
+        # One longitude for all, which is 0, so Zarr leaves it out.
+        grid.assign_coords(**places, longitude=0).to_zarr(
+            store, zarr_format=version, consolidated=False
+        )
         assert ci.read_zarr(store, pr="tp").station.values.tolist() == ["A", "B"]
         _get_parts(store, name)[0].unlink()
         with pytest.raises(ValueError, match=f"1 of 1 parts of '{name}' are absent$"):

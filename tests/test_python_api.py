@@ -148,7 +148,7 @@ def test_readers_replace_codes_of_missing_values(tmp_path: Path) -> None:
     grid = xr.Dataset({"tp": values}, {"time": days.to_numpy()})
     grid.to_netcdf(tmp_path / "grid.nc", engine="h5netcdf")
     # Values of 32 bits, rounded in proportion to the large offset.
-    packing = {"scale_factor": np.float32(0.1), "add_offset": np.float32(1500)}
+    packing = {"scale_factor": np.float32(0.1), "add_offset": np.float32(3000)}
     packing |= {"dtype": "int16", "_FillValue": -32768}
     grid.to_netcdf(tmp_path / "packed.nc", engine="h5netcdf", encoding={"tp": packing})
 
