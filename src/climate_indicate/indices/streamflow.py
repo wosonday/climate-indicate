@@ -10,6 +10,7 @@ from climate_indicate.indices.common import (
     THRESHOLD_MARGIN,
     build_yearly_result,
     calculate_reference_quantile,
+    check_percentage,
     count_run_length,
     find_run_starts,
     gather_time,
@@ -90,6 +91,7 @@ def calculate_q_exceeded(
 
     The result is named q95 for 95 percent.
     """
+    check_percentage("percent", percent)
     q = gather_time(_prepare_discharge(q))
     freq = get_year_start_freq(year_start_month)
     flow = q.resample(time=freq).map(

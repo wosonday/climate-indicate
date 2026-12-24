@@ -12,9 +12,15 @@ THRESHOLD_MARGIN = 1e-6  # interpolated percentiles have rounding errors
 
 def check_threshold(*thresholds: float) -> None:
     """Reject NaN and infinity, which would count no day at all."""
-    if not np.isfinite(thresholds).all():
-        text = ", ".join(map(str, thresholds))
+    if not thresholds or not np.isfinite(thresholds).all():
+        text = ", ".join(map(str, thresholds)) or "nothing"
         raise ValueError(f"A threshold must be finite, got {text}")
+
+
+def check_percentage(name: str, value: float) -> None:
+    """Reject 0.95 for 95, which would take the other end of the distribution."""
+    if not 1 <= value < 100:
+        raise ValueError(f"{name} must be at least 1 and below 100, got {value}")
 
 
 def gather_time(da: xr.DataArray) -> xr.DataArray:

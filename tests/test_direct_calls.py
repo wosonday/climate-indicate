@@ -184,3 +184,17 @@ def test_threshold_must_be_finite(threshold: float) -> None:
     for call in calls:
         with pytest.raises(ValueError, match=f"must be finite, got .*{threshold}"):
             call()
+    with pytest.raises(ValueError, match="must be finite, got nothing"):
+        ci.calculate_rain_days(_create_daily(30, "mm d-1"), [])
+
+
+@pytest.mark.parametrize("value", [0.95, 0, 100])
+def test_percentage_is_not_a_fraction(value: Any) -> None:
+    # 0.95 for 95 gave the other end of the distribution: 1480 mm instead of 300 mm.
+    message = f"at least 1 and below 100, got {value}$"
+    with pytest.raises(ValueError, match=f"percentile must be {message}"):
+        ci.calculate_heavy_rain(
+            _create_daily(30, "mm d-1"), (2001, 2001), percentile=value
+        )
+    with pytest.raises(ValueError, match=f"percent must be {message}"):
+        ci.calculate_q_exceeded(_create_daily(30, "m3 s-1"), percent=value)

@@ -8,6 +8,7 @@ from climate_indicate.indices.common import (
     THRESHOLD_MARGIN,
     build_yearly_result,
     calculate_reference_quantile,
+    check_percentage,
     check_threshold,
     count_run_length,
     sum_windows,
@@ -112,6 +113,7 @@ def calculate_heavy_rain(
 
     Yearly amount, share of the wet-day total, number of days, and the threshold.
     """
+    check_percentage("percentile", percentile)
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     threshold = calculate_reference_quantile(
