@@ -174,7 +174,7 @@ def test_dtr_mismatched_time_or_grid_raises() -> None:
     grid_max = xr.concat([tasmax, tasmax], dim="station").assign_coords(
         station=["A", "C"]
     )
-    with pytest.raises(ValueError, match="align"):
+    with pytest.raises(ValueError, match="'station'"):
         calculate_dtr(grid_min, grid_max)
 
     other_dim = grid_max.rename({"station": "lat"})

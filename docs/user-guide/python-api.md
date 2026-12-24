@@ -82,7 +82,7 @@ print(q7min.to_dataframe())
 | `Expected a continuous daily time axis` | Thêm ngày vắng mặt bằng `standardize_daily_time` |
 | `Expected a time axis with dates` | Trục `time` là số thứ tự hoặc số năm. Đổi năm thành ngày: `pd.to_datetime(years, format="%Y")` |
 | `Expected tasmax, got tasmin` | Đưa đúng biến. Nếu chỉ tên mảng sai thì đổi tên: `da.rename("tasmax")` |
-| `Inputs have different 'station' coordinates` | Hai biến lấy từ hai trạm khác nhau. Nếu cố ý ghép, bỏ nhãn trạm trước: `da.reset_coords(drop=True)` |
+| `Inputs have different` | Hai biến không cùng trạm hoặc cùng ô; thông báo nêu tọa độ bị lệch, như `'lat'`. Nếu cố ý ghép hai điểm đã chọn, bỏ nhãn của chúng trước: `da.reset_coords(drop=True)` |
 | `name must be one of` | Viết đúng tên chỉ số, chữ thường: `txx`, `tx90p` |
 | `at least 1 and below 100` | Viết 95 thay cho 0.95 |
 

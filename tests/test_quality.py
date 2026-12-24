@@ -443,6 +443,14 @@ def test_align_exact_tolerates_only_rounding(name: str) -> None:
         align_exact(first, _create_curvilinear(name, [0, 108.3005, 359.9]))
 
 
+def test_stacked_grid_is_compared_by_its_index() -> None:
+    grid = daily([1.0, 2.0]).expand_dims(lat=[16.0, 17.0], lon=[107.0, 108.0], axis=(1, 2))
+    cells = grid.stack(cell=("lat", "lon"))
+    xr.testing.assert_identical(*align_exact(cells, cells.copy()))
+    with pytest.raises(ValueError, match="'lat'"):
+        align_exact(cells, cells.isel(cell=[2, 3, 0, 1]))
+
+
 def test_another_order_of_an_axis_is_not_rounding() -> None:
     first = daily([1.0, 2.0]).expand_dims(lat=[16.0, 16.00005], axis=1)
     with pytest.raises(ValueError, match="different 'lat'"):

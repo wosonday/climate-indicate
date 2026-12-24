@@ -369,7 +369,12 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
             f"Only one input has labels on {', '.join(sorted(map(str, one_sided)))}; "
             "give them to both or to neither"
         )
-    names = {*_DEGREES, "station"} & set(first.coords) & set(second.coords)
+    names = {
+        name
+        for name in {*_DEGREES, "station"} & set(first.coords) & set(second.coords)
+        # In a stacked grid they are levels of an index, which align_exact compares.
+        if not isinstance(first.indexes.get(name), pd.MultiIndex)
+    }
     # Latitude or longitude alone is not enough: a whole row of cells can share it.
     located = {*first.lat.dims, *first.lon.dims} if {"lat", "lon"} <= names else set()
     left, right = _find_positions(first, located), _find_positions(second, located)
