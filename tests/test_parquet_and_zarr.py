@@ -100,6 +100,21 @@ def _create_grid() -> xr.Dataset:
     return xr.Dataset(data, axes)
 
 
+def _write_store(folder: Path, version: Any, encoding: dict[str, Any]) -> Path:
+    grid = _create_grid().chunk(time=20)
+    if encoding.get("dtype") == "int16" and "_FillValue" not in encoding:
+        grid["tp"] = grid.tp.round().astype("int16")
+    options: Any = {"zarr_format": version, "consolidated": False}
+    grid.to_zarr(folder / "rain.zarr", encoding={"tp": encoding}, **options)
+    return folder / "rain.zarr"
+
+
+def _get_parts(store: Path) -> list[Path]:
+    """Return the files with values of tp, without those that describe it."""
+    files = (path for path in (store / "tp").rglob("*") if path.is_file())
+    return sorted(path for path in files if path.name[0].isdigit())
+
+
 @pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize("version", [2, 3])
 def test_zarr_equals_netcdf(tmp_path: Path, version: Any) -> None:
@@ -127,12 +142,37 @@ def test_zarr_store_for_each_variable(tmp_path: Path) -> None:
     assert set(data.tasmax.values.flat) == {34}
 
 
-def test_days_of_an_absent_zarr_file_are_missing(tmp_path: Path) -> None:
-    store = tmp_path / "rain.zarr"
-    _create_grid().chunk(time=20).to_zarr(store, zarr_format=2)
-    (store / "tp" / "1.0.0").unlink()
+PACKED = {"dtype": "int16", "scale_factor": 0.1, "_FillValue": -9999}
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("version", "encoding"), [(2, {}), (3, {}), (2, PACKED), (3, {"dtype": "float64"})]
+)
+def test_days_of_an_absent_part_are_missing(
+    tmp_path: Path, version: Any, encoding: dict[str, Any]
+) -> None:
+    store = _write_store(tmp_path, version, encoding)
+    _get_parts(store)[1].unlink()
     pr = ci.read_zarr(store, pr="tp").pr
     assert pr.isnull().all(("lat", "lon")).sum() == 20
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("version", "encoding"),
+    [(3, PACKED), (3, {"dtype": "int16"}), (2, {"dtype": "int16"})],
+)
+def test_absent_parts_that_read_as_zero_give_a_warning(
+    tmp_path: Path, version: Any, encoding: dict[str, Any]
+) -> None:
+    store = _write_store(tmp_path, version, encoding)
+    ci.read_zarr(store, pr="tp")
+    for part in _get_parts(store)[1:]:
+        part.unlink()
+    message = r"rain\.zarr: 2 of 3 parts of 'tp' are absent and read as 0"
+    with pytest.warns(UserWarning, match=message):
+        ci.read_zarr(store, pr="tp")
 
 
 def test_zarr_errors_name_the_store(tmp_path: Path) -> None:

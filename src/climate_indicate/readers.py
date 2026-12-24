@@ -1,5 +1,6 @@
 """Read files of stations and grids as daily datasets."""
 
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from os import PathLike
@@ -121,7 +122,7 @@ def _parse_days(
 def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarray]]]:
     """Return station IDs and their coordinates."""
     metadata = _select_columns(
-        _read_file(path, "no stations"),
+        _read_csv(path, "no stations"),
         path,
         ("id", "name", "lat", "lon"),
         "no stations",
@@ -233,6 +234,26 @@ def _open_zarr(path: Path) -> xr.Dataset:
     return _open_lazily(path, "Zarr", engine="zarr", consolidated=False)
 
 
+def _warn_about_absent_parts(da: xr.DataArray, store: Path) -> None:
+    """Warn when Zarr gives a number, not NaN, for a part that is not on disk.
+
+    This is no error, because writers leave out the parts that hold only that number.
+    """
+    import zarr  # optional; xarray has opened the store with it
+
+    array = zarr.open_array(store / str(da.name), mode="r")
+    absent = array.nchunks - array.nchunks_initialized
+    fill = array.fill_value or 0
+    if not absent or np.isnan(fill) or fill == da.encoding.get("_FillValue"):
+        return
+    value = fill * da.encoding.get("scale_factor", 1) + da.encoding.get("add_offset", 0)
+    warnings.warn(
+        f"{store.name}: {absent} of {array.nchunks} parts of {da.name!r} are absent "
+        f"and read as {value:g}; if the store was copied, compare it with the original",
+        skip_file_prefixes=(str(Path(__file__).parent),),
+    )
+
+
 def _select_variables(
     variables: Mapping[str, tuple[Path, str]],
     open_source: Callable[[Path], xr.Dataset],
@@ -246,6 +267,8 @@ def _select_variables(
             sources[path] = files.enter_context(open_source(path))
         if name not in sources[path].data_vars:
             raise ValueError(f"{path.name}: missing variable {name!r}")
+        if path.is_dir():
+            _warn_about_absent_parts(sources[path][name], path)
         da = arrange_days(sources[path][name], f"{path.name}: {key}")
         # Compare observed days before filling gaps, allowing different times of day.
         da = da.assign_coords(time=da.time.dt.floor("D")).rename(key)
@@ -422,7 +445,7 @@ def read_zarr(
 ) -> xr.Dataset:
     """Open daily variables of Zarr stores, folders on disk, as read_netcdf does.
 
-    Zarr takes an absent part of a store for missing values, so a store that was not
-    copied whole gives NaN and no error.
+    An absent part of a store is no error in Zarr. It is read as NaN, or as a number
+    such as 0, which gives a warning.
     """
     return _read_named_grids(path, variables, missing, _open_zarr)
