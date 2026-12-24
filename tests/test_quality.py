@@ -329,3 +329,38 @@ def test_fraction_in_one_grid_cell_is_found() -> None:
     hurs = xr.concat([daily([0.8], units="%"), daily([80.0], units="%")], dim="lon")
     with pytest.raises(ValueError, match="fractions"):
         standardize_humidity(hurs)
+
+
+def _create_curvilinear(name: str, cells: list[float]) -> xr.DataArray:
+    grid = daily([1.0, 2.0]).expand_dims(x=len(cells), axis=1)
+    return grid.assign_coords({name: ("x", cells)})
+
+
+def test_align_exact_needs_coordinates_it_can_compare() -> None:
+    first = _create_curvilinear("lat", [10.0, 20.0])
+    with pytest.raises(ValueError, match="lat and nav_lat.*same names"):
+        align_exact(first, _create_curvilinear("nav_lat", [20.0, 10.0]))
+    align_exact(first, first.drop_vars("lat"))
+    # Labels of the cells are enough, whatever else the arrays carry.
+    labels = {"x": ["a", "b"]}
+    other = _create_curvilinear("area", [5.0, 6.0]).assign_coords(labels)
+    align_exact(first.assign_coords(labels), other)
+
+
+def test_align_exact_compares_coordinates_of_any_name() -> None:
+    first = _create_curvilinear("nav_lat", [10.0, 20.0])
+    align_exact(first, first.copy())
+    with pytest.raises(ValueError, match="different 'nav_lat'"):
+        align_exact(first, _create_curvilinear("nav_lat", [20.0, 10.0]))
+    # Elevations from two sources may differ on the same cells.
+    rough = _create_curvilinear("lat", [10.0, 20.0])
+    align_exact(rough.assign_coords(elev=("x", [1, 2])), rough.assign_coords(elev=("x", [1, 3])))
+
+
+@pytest.mark.parametrize("name", ["lat", "lon"])
+def test_align_exact_tolerates_only_rounding(name: str) -> None:
+    first = _create_curvilinear(name, [0, 108.3, 359.9])
+    single = np.array([5e-6, 108.3, 359.9], dtype="float32")
+    align_exact(first, _create_curvilinear(name, single.tolist()))
+    with pytest.raises(ValueError, match=f"different '{name}'"):
+        align_exact(first, _create_curvilinear(name, [0, 108.3005, 359.9]))

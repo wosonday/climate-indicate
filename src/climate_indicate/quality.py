@@ -30,6 +30,8 @@ TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
 # The record is about 1825 mm in a day; more means wrong units or a missing-value code.
 _RAIN_RANGE = (-0.01, 3000)
+# Degrees, about 10 m; longitudes in float32 have steps of 3e-5.
+_POSITION_MARGIN = 1e-4
 # The largest river, the Amazon, stays below 400 000 m3/s.
 _DISCHARGE_RANGE = (0, 400_000)
 # Units and plausible range of daily values made from hourly data.
@@ -310,6 +312,26 @@ def rename_cell_coordinates(da: xr.DataArray) -> xr.DataArray:
     )
 
 
+def _find_positions(da: xr.DataArray) -> set[str]:
+    """Name the numeric coordinates of cells that have no labels."""
+    unlabelled = set(da.dims) - set(da.indexes) - {"time"}
+    return {
+        str(name)
+        for name, values in da.coords.items()
+        if unlabelled & set(values.dims) and np.issubdtype(values.dtype, np.number)
+    }
+
+
+def check_position_names(first: xr.DataArray, second: xr.DataArray) -> None:
+    """Reject unlabelled cells whose coordinates have no name in common."""
+    left, right = _find_positions(first), _find_positions(second)
+    if left and right and not left & right:
+        raise ValueError(
+            f"Cannot compare cells by {', '.join(sorted(left))} and "
+            f"{', '.join(sorted(right))}; give the coordinates the same names"
+        )
+
+
 def align_exact(
     first: xr.DataArray, second: xr.DataArray
 ) -> tuple[xr.DataArray, xr.DataArray]:
@@ -321,12 +343,16 @@ def align_exact(
     first, second = xr.align(
         rename_cell_coordinates(first), rename_cell_coordinates(second), join="exact"
     )
-    for name in ("lat", "lon"):
-        if name not in first.coords or name not in second.coords:
-            continue
+    check_position_names(first, second)
+    names = {"lat", "lon"} & set(first.coords) & set(second.coords)
+    for name in sorted(names or _find_positions(first) & _find_positions(second)):
         left, right = first[name], second[name]
         if set(left.dims) != set(right.dims) or not np.allclose(
-            left, right.transpose(*left.dims), equal_nan=True
+            left,
+            right.transpose(*left.dims),
+            rtol=0,
+            atol=_POSITION_MARGIN,
+            equal_nan=True,
         ):
             raise ValueError(f"Inputs have different {name!r} coordinates")
     return first, second

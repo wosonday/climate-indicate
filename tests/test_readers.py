@@ -1,9 +1,11 @@
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 import xarray as xr
 
+import climate_indicate as ci
 from climate_indicate.config import InputConfig, VariableConfig, VariableName
 from climate_indicate.readers import read_dataset
 
@@ -472,3 +474,100 @@ def test_impossible_discharge_names_station_and_day(tmp_path: Path) -> None:
     text = "date,A,B\n2001-01-01,1,2\n2001-01-02,1,6660609\n"
     with pytest.raises(ValueError, match="stations B, first on 2001-01-02"):
         read_dataset(_write_wide_csv(tmp_path, text))
+
+
+def test_grids_with_coordinates_of_unknown_names_are_rejected(tmp_path: Path) -> None:
+    files = {"tasmin": tmp_path / "low.nc", "tasmax": tmp_path / "high.nc"}
+    time = xr.date_range("2001-01-01", periods=3)
+    for (name, path), latitude in zip(files.items(), ("lat", "nav_lat"), strict=True):
+        cells = [10.0, 20.0] if name == "tasmin" else [20.0, 10.0]
+        xr.Dataset(
+            {name: (("time", "x"), np.full((3, 2), 20.0), {"units": "degC"})},
+            {"time": time, latitude: ("x", cells)},
+        ).to_netcdf(path, engine="h5netcdf")
+    with pytest.raises(ValueError, match="lat and nav_lat.*same names"):
+        ci.read_netcdf(files, tasmin="tasmin", tasmax="tasmax")
+
+
+def _create_grid(units: str = "mm") -> xr.Dataset:
+    rain = np.arange(12.0, dtype="float32").reshape(3, 2, 2)
+    return xr.Dataset(
+        {"tp": (("time", "lat", "lon"), rain, {"units": units})},
+        {"time": xr.date_range("2001-01-01", periods=3), "lat": [16.0, 16.1], "lon": [107.0, 107.1]},
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("layout", ["NETCDF3_CLASSIC", "NETCDF3_64BIT"])
+def test_netcdf3_equals_netcdf4(tmp_path: Path, layout: Any) -> None:
+    old, new = tmp_path / "old.nc", tmp_path / "new.nc"
+    _create_grid().to_netcdf(old, engine="scipy", format=layout)
+    _create_grid().to_netcdf(new, engine="h5netcdf")
+    with ci.read_netcdf(old, pr="tp") as first, ci.read_netcdf(new, pr="tp") as second:
+        assert first.pr.chunks is not None
+        xr.testing.assert_identical(first.load(), second.load())
+    # Windows refuses to delete a file that is still open.
+    old.unlink()
+
+
+def test_time_axis_of_new_era5_files(tmp_path: Path) -> None:
+    path = tmp_path / "era5.nc"
+    grid = _create_grid("m")
+    grid.tp.values /= 1000
+    grid.rename(time="valid_time").assign_coords(number=0).to_netcdf(path, engine="h5netcdf")
+    with ci.read_netcdf(path, pr="tp") as result:
+        assert result.pr.dims == ("time", "lat", "lon")
+        np.testing.assert_allclose(result.pr[0], [[0, 1], [2, 3]])
+
+
+@pytest.mark.parametrize("time", [None, [0, 1, 2]])
+def test_time_without_dates_is_rejected(tmp_path: Path, time: list[int] | None) -> None:
+    path = tmp_path / "steps.nc"
+    grid = _create_grid().drop_vars("time")
+    if time is not None:
+        grid = grid.assign_coords(time=time)
+    grid.to_netcdf(path, engine="h5netcdf")
+    with pytest.raises(ValueError, match=r"steps\.nc: 'tp' has no dates"):
+        ci.read_netcdf(path, pr="tp")
+
+
+def _read_rain(folder: Path, column: str = "rain") -> xr.Dataset:
+    return ci.read_stations(folder, folder / "stations.csv", pr=(column, "mm"))
+
+
+def _write_station(folder: Path, text: str) -> None:
+    (folder / "stations.csv").write_text("id,name,lat,lon\nA,a,16,107\n", encoding="utf-8")
+    (folder / "A.csv").write_text(text, encoding="utf-8")
+
+
+def test_csv_with_two_columns_of_one_name_is_rejected(tmp_path: Path) -> None:
+    _write_station(tmp_path, "date,rain,rain,note,note\n2001-01-01,1,99,a,b\n")
+    with pytest.raises(ValueError, match=r"A\.csv: more than one column 'rain'"):
+        _read_rain(tmp_path)
+    # Columns that are not read may share a name.
+    _write_station(tmp_path, "date,rain,note,note\n2001-01-01,1,a,b\n")
+    assert _read_rain(tmp_path).pr.item() == 1
+    (tmp_path / "stations.csv").write_text("id,name,lat,lat,lon\nA,a,16,17,107\n")
+    with pytest.raises(ValueError, match=r"stations\.csv: more than one column 'lat'"):
+        _read_rain(tmp_path)
+
+
+def test_date_is_not_a_rain_column(tmp_path: Path) -> None:
+    _write_station(tmp_path, "date,rain\n20010101,1\n20010102,2\n")
+    with pytest.raises(ValueError, match=r"precipitation .* outside .* at stations A"):
+        _read_rain(tmp_path, "date")
+
+
+@pytest.mark.parametrize("name", ["A.csv", "stations.csv"])
+def test_csv_that_is_not_utf8_is_named(tmp_path: Path, name: str) -> None:
+    _write_station(tmp_path, "date,rain\n2001-01-01,1\n")
+    text = (tmp_path / name).read_text(encoding="utf-8").replace("a", "\xe0")
+    (tmp_path / name).write_text(text, encoding="latin-1")
+    with pytest.raises(ValueError, match=rf"^{name}: .*UTF-8"):
+        _read_rain(tmp_path)
+
+
+def test_empty_station_table_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "flow.csv"
+    path.touch()
+    with pytest.raises(ValueError, match=r"flow\.csv: no stations"):
+        ci.read_station_table(path, "q", "m3 s-1")

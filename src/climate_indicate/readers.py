@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from contextlib import ExitStack
 from os import PathLike
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import numpy as np
 import pandas as pd
@@ -12,6 +12,7 @@ import xarray as xr
 
 from climate_indicate.config import HOURLY_VARIABLES, InputConfig, VariableName
 from climate_indicate.quality import (
+    check_position_names,
     check_temperature_order,
     rename_cell_coordinates,
     standardize_daily_time,
@@ -23,6 +24,25 @@ from climate_indicate.quality import (
 )
 
 
+def _read_csv(path: Path, empty_message: str, **options: Any) -> pd.DataFrame:
+    """Read a CSV as text and name the file in every error."""
+    try:  # boundary: parse
+        return pd.read_csv(
+            path, encoding="utf-8-sig", dtype=str, keep_default_na=False, **options
+        )
+    except pd.errors.EmptyDataError as error:
+        raise ValueError(f"{path.name}: {empty_message}") from error
+    except pd.errors.ParserError as error:
+        raise ValueError(f"{path.name}: {error}") from error
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path.name}: not UTF-8 text; save it as UTF-8") from error
+
+
+def _read_header(path: Path, empty_message: str) -> pd.Index:
+    """Return the columns as written; pandas renames a second 'rain' to 'rain.1'."""
+    return pd.Index(_read_csv(path, empty_message, header=None, nrows=1).iloc[0])
+
+
 def _read_table(
     path: Path,
     required: tuple[str, ...],
@@ -30,18 +50,11 @@ def _read_table(
     optional: tuple[str, ...] = (),
     missing_marks: tuple[str, ...] = ("",),
 ) -> pd.DataFrame:
-    try:  # boundary: parse
-        table = pd.read_csv(
-            path,
-            encoding="utf-8-sig",
-            dtype=str,
-            keep_default_na=False,
-            na_values=list(missing_marks),
-        )
-    except pd.errors.EmptyDataError as error:
-        raise ValueError(f"{path.name}: {empty_message}") from error
-    except pd.errors.ParserError as error:
-        raise ValueError(f"{path.name}: {error}") from error
+    header = _read_header(path, empty_message)
+    for column in header[header.duplicated()]:
+        if column in required + optional:
+            raise ValueError(f"{path.name}: more than one column {column!r}")
+    table = _read_csv(path, empty_message, na_values=list(missing_marks))
     # pandas takes the first column as an index when every row has an extra field.
     if not isinstance(table.index, pd.RangeIndex):
         raise ValueError(f"{path.name}: rows have more fields than the header")
@@ -96,16 +109,8 @@ def _read_days(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
 
 def _read_station_columns(path: Path) -> list[str]:
     """Return the station IDs in the header of a CSV file with one column each."""
-    header = pd.read_csv(
-        path,
-        header=None,
-        nrows=1,
-        dtype=str,
-        encoding="utf-8-sig",
-        keep_default_na=False,
-    )
-    columns = header.iloc[0]
-    if (columns == "").any() or columns.duplicated().any():
+    columns = _read_header(path, "no stations")
+    if "" in columns or columns.has_duplicates:
         raise ValueError(f"{path.name}: missing or duplicate station ID")
     stations = [column for column in columns if column != "date"]
     if not stations:
@@ -175,6 +180,22 @@ def _read_station_columns_file(
     )
 
 
+def _select_variable(source: xr.Dataset, name: str, path: Path) -> xr.DataArray:
+    """Return a variable of a NetCDF file with its days in order and time first."""
+    if name not in source.data_vars:
+        raise ValueError(f"{path.name}: missing variable {name!r}")
+    da = rename_cell_coordinates(source[name])
+    if "time" not in da.dims and "valid_time" in da.dims:  # new ERA5 files
+        da = da.drop_vars("time", errors="ignore").rename(valid_time="time")
+    if "time" not in da.dims:
+        raise ValueError(f"{path.name}: {name!r} has no time dimension")
+    if not da.sizes["time"]:
+        raise ValueError(f"{path.name}: no days of data")
+    if not isinstance(da.indexes.get("time"), (pd.DatetimeIndex, xr.CFTimeIndex)):
+        raise ValueError(f"{path.name}: {name!r} has no dates on its time axis")
+    return da.sortby("time").transpose("time", ...)
+
+
 def _open_netcdf(
     variables: Mapping[str, tuple[Path, str]], files: ExitStack
 ) -> xr.Dataset:
@@ -183,18 +204,8 @@ def _open_netcdf(
     result = xr.Dataset()
     for key, (path, name) in variables.items():
         if path not in sources:
-            sources[path] = files.enter_context(
-                xr.open_dataset(path, chunks="auto", engine="h5netcdf")
-            )
-        source = sources[path]
-        if name not in source.data_vars:
-            raise ValueError(f"{path.name}: missing variable {name!r}")
-        da = rename_cell_coordinates(source[name])
-        if "time" not in da.dims:
-            raise ValueError(f"{path.name}: {name!r} has no time dimension")
-        if not da.sizes["time"]:
-            raise ValueError(f"{path.name}: no days of data")
-        da = da.sortby("time").transpose("time", ...)
+            sources[path] = files.enter_context(xr.open_dataset(path, chunks="auto"))
+        da = _select_variable(sources[path], name, path)
         _check_daily_steps(f"{path.name}: {key}", da.indexes["time"])
         # Compare observed days before filling gaps, allowing different times of day.
         da = da.assign_coords(time=da.time.dt.floor("D")).rename(key)
@@ -202,6 +213,8 @@ def _open_netcdf(
             set(result.dims) != set(da.dims) or set(result.indexes) != set(da.indexes)
         ):
             raise ValueError(f"{key}: grid dimensions differ from other variables")
+        for other in result.values():
+            check_position_names(other, da)
         try:  # boundary: parse
             result = xr.merge([result, da], join="exact", compat="equals")
         except (xr.AlignmentError, xr.MergeError) as error:
