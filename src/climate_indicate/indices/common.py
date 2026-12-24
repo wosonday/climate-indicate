@@ -30,6 +30,11 @@ def gather_time(da: xr.DataArray) -> xr.DataArray:
     return da.chunk({dim: -1 if dim == "time" else "auto" for dim in da.dims})
 
 
+def set_units(da: xr.DataArray, units: str) -> xr.DataArray:
+    """Leave units as the only attribute: the others describe the daily input."""
+    return da.drop_attrs(deep=False).assign_attrs(units=units)
+
+
 def build_yearly_result(
     values: dict[str, tuple[xr.DataArray, str]], missing: xr.DataArray
 ) -> xr.Dataset:
@@ -39,9 +44,7 @@ def build_yearly_result(
     """
     result = xr.Dataset(
         {
-            name: data.where(missing <= MAX_MISSING_DAYS_PER_YEAR).assign_attrs(
-                units=units
-            )
+            name: set_units(data.where(missing <= MAX_MISSING_DAYS_PER_YEAR), units)
             for name, (data, units) in values.items()
         }
     )

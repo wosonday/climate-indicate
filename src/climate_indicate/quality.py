@@ -31,6 +31,7 @@ TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
 # The record is about 1825 mm in a day; more means wrong units or a missing-value code.
 _RAIN_RANGE = (-0.01, 3000)
+_DEGREES = {"lat", "lon", "latitude", "longitude"}
 # Degrees, about 10 m; longitudes in float32 have steps of 3e-5.
 _POSITION_MARGIN = 1e-4
 # The largest river, the Amazon, stays below 400 000 m3/s.
@@ -312,25 +313,54 @@ def rename_cell_coordinates(da: xr.DataArray) -> xr.DataArray:
     )
 
 
+def _is_counter(labels: pd.Index) -> bool:
+    """Tell whether labels only number the cells, from 0 or from 1."""
+    numbers = np.arange(labels.size)
+    return np.array_equal(labels, numbers) or np.array_equal(labels, numbers + 1)
+
+
 def _find_positions(da: xr.DataArray) -> set[str]:
-    """Name the numeric coordinates of cells that have no labels."""
-    unlabelled = set(da.dims) - set(da.indexes) - {"time"}
+    """Name the numeric coordinates of cells that have no labels of their own."""
+    cells = {
+        dim
+        for dim in da.dims
+        if dim != "time" and (dim not in da.indexes or _is_counter(da.indexes[dim]))
+    }
     return {
         str(name)
         for name, values in da.coords.items()
-        if unlabelled & set(values.dims) and np.issubdtype(values.dtype, np.number)
+        if name not in da.indexes
+        and cells & set(values.dims)
+        and np.issubdtype(values.dtype, np.number)
     }
 
 
-def check_position_names(first: xr.DataArray, second: xr.DataArray) -> None:
-    """Reject unlabelled cells whose coordinates have no name in common."""
+def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
+    """Return second with the positions of first; raise when they are other cells.
+
+    Degrees may differ by rounding, because files hold them in 32 or 64 bits.
+    """
     left, right = _find_positions(first), _find_positions(second)
-    if left and right and not left & right:
+    names = _DEGREES & set(first.coords) & set(second.coords)
+    # One shared name is not enough: a row of cells can have the same longitude.
+    if len(names) < 2 and left - right and right - left:
         raise ValueError(
             f"Cannot compare cells by {', '.join(sorted(left))} and "
             f"{', '.join(sorted(right))}; give the coordinates the same names or "
             "drop those that are not positions"
         )
+    for name in sorted(names or left & right):
+        ours, theirs = first[name].variable, second[name].variable
+        if ours.sizes != theirs.sizes or not np.allclose(
+            ours.values,
+            theirs.transpose(*ours.dims).values,
+            rtol=0,
+            atol=_POSITION_MARGIN,
+            equal_nan=True,
+        ):
+            raise ValueError(f"Inputs have different {name!r} coordinates")
+        second = second.assign_coords({name: ours})
+    return second
 
 
 def align_exact(
@@ -341,21 +371,8 @@ def align_exact(
         raise ValueError(
             f"Expected matching dimensions, got {first.dims} and {second.dims}"
         )
-    first, second = xr.align(
-        rename_cell_coordinates(first), rename_cell_coordinates(second), join="exact"
-    )
-    check_position_names(first, second)
-    names = {"lat", "lon"} & set(first.coords) & set(second.coords)
-    for name in sorted(names or _find_positions(first) & _find_positions(second)):
-        left, right = first[name], second[name]
-        if set(left.dims) != set(right.dims) or not np.allclose(
-            left,
-            right.transpose(*left.dims),
-            rtol=0,
-            atol=_POSITION_MARGIN,
-            equal_nan=True,
-        ):
-            raise ValueError(f"Inputs have different {name!r} coordinates")
+    first, second = rename_cell_coordinates(first), rename_cell_coordinates(second)
+    first, second = xr.align(first, match_cells(first, second), join="exact")
     return first, second
 
 
@@ -391,11 +408,16 @@ def check_reference_coverage(
         raise ValueError(message)
 
 
-def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
-    """Sort by day, reject duplicate dates and fill absent days with NaN."""
+def check_dates(da: xr.DataArray) -> None:
+    """Require an array with dates on its time axis."""
     check_array(da)
     if not isinstance(da.indexes.get("time"), DATE_INDEXES) or not da.sizes["time"]:
         raise ValueError("Expected a time axis with dates")
+
+
+def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
+    """Sort by day, reject duplicate dates and fill absent days with NaN."""
+    check_dates(da)
     daily = da.assign_coords(time=da.time.dt.floor("D")).sortby("time")
     dates = daily.indexes["time"]
     duplicates = dates.duplicated()

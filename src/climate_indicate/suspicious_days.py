@@ -24,15 +24,18 @@ _MIN_SPREAD = 0.5  # degC; keeps a nearly constant series from being flagged
 
 def _calculate_normal(da: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
     """Return the median and robust standard deviation of each day's time of year."""
-    # Number the days as in a leap year, so that a date has one number in all years.
     day = da.time.dt.dayofyear
-    day = day + ((day > 59) & ~da.time.dt.is_leap_year)
+    length = 360
+    if da.time.dt.calendar != "360_day":
+        # Number the days as in a leap year, so that a date has one number in all years.
+        length = 366
+        day = day + ((day > 59) & ~da.time.dt.is_leap_year)
     number = day.values
     values = da.values
-    normal, spread = np.full((2, 366, *values.shape[1:]), np.nan)
-    for i in range(366):
+    normal, spread = np.full((2, length, *values.shape[1:]), np.nan)
+    for i in range(length):
         distance = abs(number - (i + 1))
-        near = values[np.minimum(distance, 366 - distance) <= WINDOW_DAYS]
+        near = values[np.minimum(distance, length - distance) <= WINDOW_DAYS]
         has_enough = np.isfinite(near).sum(axis=0) >= MIN_WINDOW_VALUES
         near = near[:, has_enough]
         normal[i, has_enough] = np.nanmedian(near, axis=0)

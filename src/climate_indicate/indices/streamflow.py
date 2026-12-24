@@ -14,6 +14,7 @@ from climate_indicate.indices.common import (
     count_run_length,
     find_run_starts,
     gather_time,
+    set_units,
     sum_windows,
 )
 from climate_indicate.quality import (
@@ -152,7 +153,7 @@ def _calculate_flow_events(
         count_missing_days(q, freq),
     ).rename({f"{name}_days_missing_days": f"{name}_missing_days"})
     limit = threshold.broadcast_like(yearly["days"]).transpose(*yearly["days"].dims)
-    return result.assign({f"{name}_threshold": limit.assign_attrs(units="m3 s-1")})
+    return result.assign({f"{name}_threshold": set_units(limit, "m3 s-1")})
 
 
 def calculate_high_flow(
@@ -206,10 +207,10 @@ def calculate_flow_duration(q: xr.DataArray, exceedance: Sequence[float]) -> xr.
     )
     return xr.Dataset(
         {
-            "flow_duration": curve.assign_attrs(units="m3 s-1"),
-            "flow_duration_valid_fraction": share.broadcast_like(curve)
-            .transpose(*curve.dims)
-            .assign_attrs(units="1"),
+            "flow_duration": set_units(curve, "m3 s-1"),
+            "flow_duration_valid_fraction": set_units(
+                share.broadcast_like(curve).transpose(*curve.dims), "1"
+            ),
         }
     )
 
@@ -275,7 +276,7 @@ def calculate_bfi(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     )
     return xr.Dataset(
         {
-            "bfi": kept.assign_attrs(units="1"),
+            "bfi": set_units(kept, "1"),
             "bfi_missing_days": missing,
             "bfi_undefined_days": undefined,
         }

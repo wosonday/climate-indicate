@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from contextlib import ExitStack
 from os import PathLike
 from pathlib import Path
-from typing import Any, get_args
+from typing import get_args
 
 import numpy as np
 import pandas as pd
@@ -13,8 +13,8 @@ import xarray as xr
 from climate_indicate.config import HOURLY_VARIABLES, InputConfig, VariableName
 from climate_indicate.quality import (
     DATE_INDEXES,
-    check_position_names,
     check_temperature_order,
+    match_cells,
     rename_cell_coordinates,
     standardize_daily_time,
     standardize_discharge,
@@ -25,11 +25,19 @@ from climate_indicate.quality import (
 )
 
 
-def _read_csv(path: Path, empty_message: str, **options: Any) -> pd.DataFrame:
-    """Read a CSV as text and name the file in every error."""
+def _read_rows(path: Path, empty_message: str, limit: int | None = None) -> pd.DataFrame:
+    """Read a CSV as text and name the file in every error.
+
+    The header is the first row: as a header, pandas would call a second 'rain' 'rain.1'.
+    """
     try:  # boundary: parse
         return pd.read_csv(
-            path, encoding="utf-8-sig", dtype=str, keep_default_na=False, **options
+            path,
+            encoding="utf-8-sig",
+            header=None,
+            dtype=str,
+            keep_default_na=False,
+            nrows=limit,
         )
     except pd.errors.EmptyDataError as error:
         raise ValueError(f"{path.name}: {empty_message}") from error
@@ -39,11 +47,6 @@ def _read_csv(path: Path, empty_message: str, **options: Any) -> pd.DataFrame:
         raise ValueError(f"{path.name}: not UTF-8 text; save it as UTF-8") from error
 
 
-def _read_header(path: Path, empty_message: str) -> pd.Index:
-    """Return the columns as written; pandas renames a second 'rain' to 'rain.1'."""
-    return pd.Index(_read_csv(path, empty_message, header=None, nrows=1).iloc[0])
-
-
 def _read_table(
     path: Path,
     required: tuple[str, ...],
@@ -51,20 +54,19 @@ def _read_table(
     optional: tuple[str, ...] = (),
     missing_marks: tuple[str, ...] = ("",),
 ) -> pd.DataFrame:
-    header = _read_header(path, empty_message)
-    for column in header[header.duplicated()]:
-        if column in required + optional:
-            raise ValueError(f"{path.name}: more than one column {column!r}")
-    table = _read_csv(path, empty_message, na_values=list(missing_marks))
-    # pandas takes the first column as an index when every row has an extra field.
-    if not isinstance(table.index, pd.RangeIndex):
-        raise ValueError(f"{path.name}: rows have more fields than the header")
+    rows = _read_rows(path, empty_message)
+    header = pd.Index(rows.iloc[0])
+    for column in required:
+        if column not in header:
+            raise ValueError(f"{path.name}: missing column {column!r}")
+    is_read = header.isin(required + optional)
+    repeated = header[is_read & header.duplicated()]
+    if not repeated.empty:
+        raise ValueError(f"{path.name}: more than one column {repeated[0]!r}")
+    table = rows.iloc[1:].set_axis(header, axis="columns").loc[:, is_read]
     if table.empty:
         raise ValueError(f"{path.name}: {empty_message}")
-    for column in required:
-        if column not in table:
-            raise ValueError(f"{path.name}: missing column {column!r}")
-    return table[[c for c in table.columns if c in required + optional]]
+    return table.mask(table.isin(missing_marks))
 
 
 def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> pd.Series:
@@ -87,6 +89,8 @@ def _check_daily_steps(source: str, dates: pd.Index) -> None:
 
 def _read_days(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
     """Read numeric columns by day; empty cells and NA are missing days."""
+    if "date" in columns:
+        raise ValueError(f"{path.name}: column 'date' holds the days, not values")
     table = _read_table(
         path, ("date", *columns), "no days of data", missing_marks=("", "NA")
     )
@@ -110,8 +114,8 @@ def _read_days(path: Path, columns: tuple[str, ...]) -> pd.DataFrame:
 
 def _read_station_columns(path: Path) -> list[str]:
     """Return the station IDs in the header of a CSV file with one column each."""
-    columns = _read_header(path, "no stations")
-    if "" in columns or columns.has_duplicates:
+    columns = _read_rows(path, "no stations", limit=1).iloc[0].to_list()
+    if "" in columns or len(set(columns)) < len(columns):
         raise ValueError(f"{path.name}: missing or duplicate station ID")
     stations = [column for column in columns if column != "date"]
     if not stations:
@@ -184,6 +188,9 @@ def _read_station_columns_file(
 def _open_file(path: Path) -> xr.Dataset:
     try:  # boundary: parse
         return xr.open_dataset(path, chunks="auto")
+    except NotImplementedError:
+        # dask cannot split text of any length, which xarray writes in NetCDF3 files.
+        return xr.open_dataset(path, chunks={})
     except ValueError as error:
         raise ValueError(f"{path.name}: cannot be read as NetCDF: {error}") from error
 
@@ -221,13 +228,13 @@ def _open_netcdf(
             set(result.dims) != set(da.dims) or set(result.indexes) != set(da.indexes)
         ):
             raise ValueError(f"{key}: grid dimensions differ from other variables")
-        for other in result.values():
-            check_position_names(other, da)
         try:  # boundary: parse
+            for other in result.values():
+                da = match_cells(other, da)
             result = xr.merge([result, da], join="exact", compat="equals")
-        except (xr.AlignmentError, xr.MergeError) as error:
+        except ValueError as error:
             raise ValueError(
-                f"{key}: days or cells differ from other variables"
+                f"{key}: days or cells differ from other variables: {error}"
             ) from error
     return result
 

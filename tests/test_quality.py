@@ -357,13 +357,38 @@ def test_align_exact_compares_coordinates_of_any_name() -> None:
     align_exact(rough.assign_coords(elev=("x", [1, 2])), rough.assign_coords(elev=("x", [1, 3])))
 
 
+@pytest.mark.parametrize("labels", [None, [0, 1], [1, 2]])
+def test_one_shared_coordinate_does_not_tell_cells_apart(labels: list[int] | None) -> None:
+    first = _create_curvilinear("lat", [10.0, 20.0]).assign_coords(lon=("x", [105.0, 105.0]))
+    second = first.rename(lat="nav_lat").isel(x=[1, 0])
+    if labels is not None:  # labels that only number the cells
+        first, second = first.assign_coords(x=labels), second.assign_coords(x=labels)
+    with pytest.raises(ValueError, match="cells by lat, lon and lon, nav_lat; "):
+        align_exact(first, second)
+    align_exact(first, second.drop_vars("nav_lat"))
+
+
 @pytest.mark.parametrize("name", ["lat", "lon"])
 def test_align_exact_tolerates_only_rounding(name: str) -> None:
     first = _create_curvilinear(name, [0, 108.3, 359.9])
     single = np.array([5e-6, 108.3, 359.9], dtype="float32")
-    align_exact(first, _create_curvilinear(name, single.tolist()))
+    first, second = align_exact(first, _create_curvilinear(name, single.tolist()))
+    xr.testing.assert_identical(first[name], second[name])
     with pytest.raises(ValueError, match=f"different '{name}'"):
         align_exact(first, _create_curvilinear(name, [0, 108.3005, 359.9]))
+
+
+@pytest.mark.parametrize("name", ["lat", "lon", "latitude", "longitude"])
+def test_grid_axes_in_32_and_64_bits_are_the_same(name: str) -> None:
+    first = daily([1.0, 2.0]).expand_dims({name: [8.55, 108.3]}, axis=1)
+    single = first.assign_coords({name: first[name].astype("float32")})
+    xr.testing.assert_identical(*align_exact(first, single))
+    with pytest.raises(ValueError, match=f"different '{name}'"):
+        align_exact(first, first.assign_coords({name: [8.55, 108.3005]}))
+    # Other axes, such as metres or radians, must be equal.
+    other = first.rename({name: "x"})
+    with pytest.raises(xr.AlignmentError, match="'x'"):
+        align_exact(other, other.assign_coords(x=other.x + 5e-5))
 
 
 @pytest.mark.parametrize("time", [None, [0, 1], []])

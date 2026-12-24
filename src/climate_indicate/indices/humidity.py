@@ -3,7 +3,11 @@
 import xarray as xr
 from xclim import compute
 
-from climate_indicate.indices.common import MAX_MISSING_DAYS_PER_YEAR, check_threshold
+from climate_indicate.indices.common import (
+    MAX_MISSING_DAYS_PER_YEAR,
+    check_threshold,
+    set_units,
+)
 from climate_indicate.quality import (
     TEMPERATURE_MARGIN,
     align_exact,
@@ -42,12 +46,8 @@ def _count_pair_missing_days(
 def _calculate_monthly_mean(
     daily: xr.DataArray, missing: xr.DataArray, units: str
 ) -> xr.DataArray:
-    return (
-        daily.resample(time="MS")
-        .mean()
-        .where(missing <= MAX_MONTHLY_MISSING_DAYS)
-        .assign_attrs(units=units)
-    )
+    monthly = daily.resample(time="MS").mean()
+    return set_units(monthly.where(missing <= MAX_MONTHLY_MISSING_DAYS), units)
 
 
 def _summarize_heat_index(
@@ -59,8 +59,8 @@ def _summarize_heat_index(
     days = is_hot.resample(time=freq).sum().where(valid_year)
     return xr.Dataset(
         {
-            f"{prefix}_max": highest.assign_attrs(units="degC"),
-            f"{prefix}_days": days.assign_attrs(units="d"),
+            f"{prefix}_max": set_units(highest, "degC"),
+            f"{prefix}_days": set_units(days, "d"),
             f"{prefix}_missing_days": missing,
         }
     )
@@ -121,7 +121,7 @@ def calculate_heat_index(
     tas, hurs = _prepare_temperature_humidity(tas, hurs)
     freq = get_year_start_freq(year_start_month)
     missing_days = _count_pair_missing_days(tas, hurs, freq)
-    # The formula subtracts large terms, which costs float32 most of its digits.
+    # The formula subtracts large terms, so in float32 it can be off by 3e-4 degC.
     daily = compute.heat_index(tas.astype(float), hurs.astype(float))
     result = _summarize_heat_index(daily, missing_days, threshold, freq, "heat_index")
     if heat_index_hourly is None:

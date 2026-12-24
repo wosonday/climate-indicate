@@ -156,9 +156,19 @@ def test_other_names_use_the_high_tail(name: str | None) -> None:
     xr.testing.assert_identical(calculate_aep(yearly, [5]), expected)
 
 
-def test_result_of_unnamed_years_has_a_clear_name() -> None:
-    result = calculate_aep(_create_years(np.arange(30.0)).rename(None), [5])
-    assert list(result.data_vars) == ["aep_yearly", "aep_yearly_years"]
+@pytest.mark.parametrize(("name", "expected"), [(None, "aep_yearly"), (0, "aep_0")])
+def test_result_of_unnamed_years_has_a_clear_name(name: int | None, expected: str) -> None:
+    result = calculate_aep(_create_years(np.arange(30.0)).rename(name), [5])
+    assert list(result.data_vars) == [expected, f"{expected}_years"]
+
+
+@pytest.mark.parametrize("time", [None, range(1981, 2011)])
+def test_years_without_dates_are_rejected(time: range | None) -> None:
+    yearly = _create_years(np.arange(30.0)).drop_vars("time")
+    if time is not None:
+        yearly = yearly.assign_coords(time=list(time))
+    with pytest.raises(ValueError, match="time axis with dates"):
+        calculate_aep(yearly, [5])
 
 
 @pytest.mark.parametrize("percent", [0, 100, 150, -5, np.nan])

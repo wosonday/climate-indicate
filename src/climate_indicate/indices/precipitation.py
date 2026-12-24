@@ -11,6 +11,7 @@ from climate_indicate.indices.common import (
     check_percentage,
     check_threshold,
     count_run_length,
+    set_units,
     sum_windows,
 )
 from climate_indicate.quality import (
@@ -134,4 +135,4 @@ def calculate_heavy_rain(
         count_missing_days(pr, freq),
     )
     limit = threshold.broadcast_like(heavy).transpose(*heavy.dims)
-    return result.assign({f"{name}_threshold": limit.assign_attrs(units="mm")})
+    return result.assign({f"{name}_threshold": set_units(limit, "mm")})

@@ -325,7 +325,8 @@ def test_netcdf_two_files_require_same_days_and_cells(
     temp.to_netcdf(path, engine="h5netcdf")
     cfg.variables["tas"] = VariableConfig(name="T", path=path, units="K")
     if difference is not None:
-        with pytest.raises(ValueError, match="tas"):
+        detail = {"dimension": "grid dimensions", "lat": "cells .*'lat'"}
+        with pytest.raises(ValueError, match=f"tas: .*{detail.get(difference, 'time')}"):
             read_dataset(cfg)
         return
     with read_dataset(cfg) as out:
@@ -462,7 +463,7 @@ def test_metadata_chooses_station_columns(tmp_path: Path) -> None:
         ("date\n2001-01-01\n", "no stations"),
         ("date,A\n2001-01-01,x\n", "flow.csv: A"),
         ("date,A,B\n2001-01-01,1,2\n2001-01-02,44,01,3\n", "flow.csv: .*line 3"),
-        ("date,A\n2001-01-01,44,01\n2001-01-02,4,5\n", "more fields"),
+        ("date,A\n2001-01-01,44,01\n2001-01-02,4,5\n", "flow.csv: .*line 2"),
     ],
 )
 def test_wrong_wide_csv_raises(tmp_path: Path, text: str, message: str) -> None:
@@ -489,6 +490,21 @@ def test_grids_with_coordinates_of_unknown_names_are_rejected(tmp_path: Path) ->
         ci.read_netcdf(files, tasmin="tasmin", tasmax="tasmax")
 
 
+@pytest.mark.parametrize("has_axes", [True, False])
+def test_files_in_32_and_64_bits_are_one_grid(tmp_path: Path, has_axes: bool) -> None:
+    files = {"tasmin": tmp_path / "low.nc", "tasmax": tmp_path / "high.nc"}
+    for kind, (name, path) in zip(("f8", "f4"), files.items(), strict=True):
+        grid = _create_grid("degC").rename(tp=name)
+        grid = grid.assign_coords(lat=grid.lat.astype(kind), lon=grid.lon.astype(kind))
+        if not has_axes:
+            grid = grid.rename_dims(lat="y", lon="x").drop_indexes(["lat", "lon"])
+        grid.to_netcdf(path, engine="h5netcdf")
+    with ci.read_netcdf(files, tasmin="tasmin", tasmax="tasmax") as result:
+        assert result.lat.values.tolist() == [16.0, 16.1]
+        assert result.lon.values.tolist() == [107.0, 107.1]
+        assert ci.calculate_dtr(result.tasmin, result.tasmax).dtr.sizes["time"] == 1
+
+
 def _create_grid(units: str = "mm") -> xr.Dataset:
     rain = np.arange(12.0, dtype="float32").reshape(3, 2, 2)
     return xr.Dataset(
@@ -507,6 +523,17 @@ def test_netcdf3_equals_netcdf4(tmp_path: Path, layout: Any) -> None:
         xr.testing.assert_identical(first.load(), second.load())
     # Windows refuses to delete a file that is still open.
     old.unlink()
+
+
+def test_netcdf3_with_text_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "text.nc"
+    grid = _create_grid().assign_coords(name=("lat", ["Hu\u1ebf", "A"]))
+    grid.assign(expver=("time", ["0001"] * 3)).to_netcdf(path, engine="scipy")
+    with ci.read_netcdf(path, pr="tp") as result:
+        assert result.pr.chunks is not None
+        assert result.pr["name"].values.tolist() == ["Hu\u1ebf", "A"]
+        assert result.pr.sum() == 66
+    path.unlink()
 
 
 def test_time_axis_of_new_era5_files(tmp_path: Path) -> None:
@@ -543,6 +570,8 @@ def test_csv_with_two_columns_of_one_name_is_rejected(tmp_path: Path) -> None:
     _write_station(tmp_path, "date,rain,rain,note,note\n2001-01-01,1,99,a,b\n")
     with pytest.raises(ValueError, match=r"A\.csv: more than one column 'rain'"):
         _read_rain(tmp_path)
+    with pytest.raises(ValueError, match=r"A\.csv: missing column 'rain\.1'"):
+        _read_rain(tmp_path, "rain.1")
     # Columns that are not read may share a name.
     _write_station(tmp_path, "date,rain,note,note\n2001-01-01,1,a,b\n")
     assert _read_rain(tmp_path).pr.item() == 1
@@ -553,8 +582,8 @@ def test_csv_with_two_columns_of_one_name_is_rejected(tmp_path: Path) -> None:
 
 def test_date_is_not_a_rain_column(tmp_path: Path) -> None:
     _write_station(tmp_path, "date,rain\n20010101,1\n20010102,2\n")
-    with pytest.raises(ValueError, match=r"precipitation .* outside .* at stations A"):
-        _read_rain(tmp_path, "date")
+    with pytest.raises(ValueError, match=r"A\.csv: column 'date' holds the days"):
+        ci.read_stations(tmp_path, tmp_path / "stations.csv", pr=("date", "mg m-2"))
 
 
 @pytest.mark.parametrize("name", ["A.csv", "stations.csv"])

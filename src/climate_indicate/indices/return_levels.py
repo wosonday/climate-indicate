@@ -9,8 +9,8 @@ import xarray as xr
 from scipy.special import gamma
 from scipy.stats import genextreme
 
-from climate_indicate.indices.common import gather_time
-from climate_indicate.quality import check_array
+from climate_indicate.indices.common import gather_time, set_units
+from climate_indicate.quality import check_dates
 
 MIN_YEARS = 20
 _GUMBEL_LIMIT = 1e-6
@@ -73,7 +73,7 @@ def calculate_aep(
     is fitted by L-moments to the years in period, named by the year they start in, or
     to all years. Fewer than 20 valid years give NaN.
     """
-    check_array(yearly)
+    check_dates(yearly)
     if not all(0 < value < 100 for value in percent):
         raise ValueError(f"percent must lie between 0 and 100, got {list(percent)}")
     units = yearly.attrs.get("units")
@@ -87,7 +87,7 @@ def calculate_aep(
         if start > end or start < years.min() or end > years.max():
             raise ValueError(f"Data must cover the AEP period {start}-{end}")
         yearly = yearly.sel(time=(years >= start) & (years <= end))
-    name = str(yearly.name or "yearly")
+    name = "yearly" if yearly.name is None else str(yearly.name)
     if is_lowest is None:
         is_lowest = _YEARLY_MINIMA.fullmatch(name) is not None
     yearly = gather_time(yearly.where(np.isfinite(yearly)))
@@ -106,8 +106,8 @@ def calculate_aep(
         levels = levels.clip(min=0)  # rain and flow
     order = ["aep", *(dim for dim in yearly.dims if dim != "time")]
     levels = levels.assign_coords(aep=("aep", list(percent), {"units": "%"}))
-    levels = levels.transpose(*order).assign_attrs(units=units)
+    levels = set_units(levels.transpose(*order), units)
     count = yearly.notnull().sum("time").broadcast_like(levels).transpose(*order)
     return xr.Dataset(
-        {f"aep_{name}": levels, f"aep_{name}_years": count.assign_attrs(units="years")}
+        {f"aep_{name}": levels, f"aep_{name}_years": set_units(count, "years")}
     )

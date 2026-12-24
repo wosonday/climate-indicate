@@ -85,6 +85,16 @@ def test_other_calendars_are_checked(calendar: str) -> None:
     assert rows.time.to_list() == [time[2000]]
 
 
+@pytest.mark.parametrize(("calendar", "days"), [("noleap", 365), ("360_day", 360)])
+def test_normal_of_new_year_uses_the_days_before_it(calendar: str, days: int) -> None:
+    time = xr.date_range("2001-01-01", periods=2 * days, calendar=calendar, use_cftime=True)
+    tas = xr.DataArray(np.full((2 * days, 1), 20.0), {"time": time}, ("time", "station"))
+    tas[days] = 25
+    data = xr.Dataset({"tas": tas.assign_attrs(units="degC")}, {"station": ["A"]})
+    # Two years hold 30 days around 1 January, the fewest that give a normal.
+    assert find_suspicious_days(data).time.to_list() == [time[days]]
+
+
 def test_each_rule_names_its_day() -> None:
     data = _create_dataset()
     data.tasmax.loc["1995-07-10", "007"] = 8.0

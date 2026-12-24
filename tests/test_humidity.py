@@ -169,9 +169,9 @@ def test_mismatched_time_axes_and_grids_raise() -> None:
 
     tas_grid = tas_a.expand_dims(lat=[0.0, 1.0])
     hurs_grid = _constant_array(80.0, time_a, "hurs", "%").expand_dims(lat=[0.0, 2.0])
-    with pytest.raises(ValueError, match="align"):
+    with pytest.raises(ValueError, match="different 'lat'"):
         calculate_vpd(tas_grid, hurs_grid)
-    with pytest.raises(ValueError, match="align"):
+    with pytest.raises(ValueError, match="different 'lat'"):
         calculate_heat_index(tas_grid, hurs_grid)
 
     hurs_other_dim = _constant_array(80.0, time_a, "hurs", "%").expand_dims(
@@ -416,7 +416,7 @@ def test_very_dry_days_and_empty_stations_are_accepted(
 
 
 @pytest.mark.parametrize(
-    ("warm", "humid"), [(36.9, 40.0), (33.3, 70.1), (31.7, 88.3), (35.1, 55.5)]
+    ("warm", "humid"), [(36.9, 40.0), (33.3, 70.1), (30.3, 87.4), (30.3, 97.9)]
 )
 def test_heat_index_at_the_threshold_counts_in_float32(warm: float, humid: float) -> None:
     time = xr.date_range("2001-01-01", "2001-12-31", freq="D")

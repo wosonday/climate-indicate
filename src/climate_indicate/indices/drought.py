@@ -11,6 +11,7 @@ from climate_indicate.indices.common import (
     MIN_REFERENCE_SHARE,
     count_run_length,
     gather_time,
+    set_units,
 )
 from climate_indicate.quality import (
     calculate_valid_fraction,
@@ -40,7 +41,7 @@ def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     check_units(pr, "mm d-1")
     pr = validate_rain_values(pr)
     totals, _ = _calculate_monthly_sums(pr)
-    return totals.assign_attrs(units="mm")
+    return set_units(totals, "mm")
 
 
 def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
