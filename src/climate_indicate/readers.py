@@ -230,10 +230,6 @@ def _open_netcdf(
         _check_daily_steps(f"{path.name}: {key}", da.indexes["time"])
         # Compare observed days before filling gaps, allowing different times of day.
         da = da.assign_coords(time=da.time.dt.floor("D")).rename(key)
-        if result.data_vars and (
-            set(result.dims) != set(da.dims) or set(result.indexes) != set(da.indexes)
-        ):
-            raise ValueError(f"{key}: grid dimensions differ from other variables")
         try:  # boundary: parse
             for other in result.values():
                 da = match_cells(other, da)

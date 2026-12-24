@@ -90,6 +90,7 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `has no dates` | Trục thời gian của tệp NetCDF chỉ có số thứ tự, không có ngày |
 | `days or cells differ` | Các biến không cùng ngày hoặc cùng ô; phần sau của thông báo nêu trục bị lệch, như `time` hoặc `lat` |
 | `Cannot compare cells` | Hai tệp đặt tên tọa độ khác nhau, như `lat` và `nav_lat`; đổi cho giống nhau |
+| `Only one input has labels` | Một bên có mã trạm hoặc trục tọa độ, bên kia không có; gắn cho cả hai |
 | `cannot be read as NetCDF` | Tệp bị hỏng, tải dở dang, hoặc là loại tệp khác. Tệp CDF-5 thì đổi sang NetCDF4 |
 | `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |
 

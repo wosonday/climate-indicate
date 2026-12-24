@@ -325,7 +325,7 @@ def test_netcdf_two_files_require_same_days_and_cells(
     temp.to_netcdf(path, engine="h5netcdf")
     cfg.variables["tas"] = VariableConfig(name="T", path=path, units="K")
     if difference is not None:
-        detail = {"dimension": "grid dimensions", "lat": "cells .*'lat'"}
+        detail = {"dimension": "matching dimensions", "lat": "cells .*'lat'"}
         with pytest.raises(ValueError, match=f"tas: .*{detail.get(difference, 'time')}"):
             read_dataset(cfg)
         return

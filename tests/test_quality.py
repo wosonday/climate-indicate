@@ -380,6 +380,25 @@ def test_position_of_the_whole_array_does_not_tell_cells_apart() -> None:
         align_exact(first, first.assign_coords(lat=17.0))
 
 
+def test_lat_and_lon_locate_only_their_own_dimensions() -> None:
+    cells = _create_curvilinear("lat", [16.0, 17.0]).assign_coords(lon=("x", [107.0, 108.0]))
+    first = cells.expand_dims(level=2, axis=2).assign_coords(height=("level", [2.0, 10.0]))
+    with pytest.raises(ValueError, match="different 'height'"):
+        align_exact(first, first.isel(level=[1, 0]))
+    with pytest.raises(ValueError, match="cells by height and depth; "):
+        align_exact(first, first.rename(height="depth"))
+
+
+def test_labels_in_one_array_only_are_an_error() -> None:
+    named = daily([1.0, 2.0]).expand_dims(station=["A", "B"], axis=1)
+    unnamed = named.drop_vars("station")
+    with pytest.raises(ValueError, match="Only one input has labels on station; "):
+        align_exact(named, unnamed)
+    with pytest.raises(ValueError, match="Only one input has labels on station; "):
+        align_exact(unnamed, named)
+    align_exact(unnamed, unnamed)
+
+
 def test_degrees_from_zero_are_labels() -> None:
     first = _create_curvilinear("elev", [5.0, 6.0]).rename(x="lat").assign_coords(lat=[0.0, 1.0])
     align_exact(first, first.rename(elev="area"))

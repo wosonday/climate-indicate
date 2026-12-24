@@ -1,5 +1,6 @@
 """Normalize climate variables and measure daily data coverage."""
 
+from collections.abc import Hashable
 from datetime import timedelta
 from tokenize import TokenError
 
@@ -319,11 +320,11 @@ def _is_counter(labels: pd.Index) -> bool:
     return np.array_equal(labels, numbers) or np.array_equal(labels, numbers + 1)
 
 
-def _find_positions(da: xr.DataArray) -> set[str]:
-    """Name the numeric coordinates of cells that have no labels of their own."""
+def _find_positions(da: xr.DataArray, located: set[Hashable]) -> set[str]:
+    """Name the numeric coordinates of cells without labels, except on located dimensions."""
     cells = {
         dim
-        for dim in set(da.dims) - {"time"}
+        for dim in set(da.dims) - {"time"} - located
         if dim not in da.indexes
         or (dim not in _DEGREES and _is_counter(da.indexes[dim]))
     }
@@ -341,18 +342,27 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
 
     Degrees may differ by rounding, because files hold them in 32 or 64 bits.
     """
-    left, right = _find_positions(first), _find_positions(second)
+    if set(first.dims) != set(second.dims):
+        raise ValueError(
+            f"Expected matching dimensions, got {first.dims} and {second.dims}"
+        )
+    one_sided = set(first.indexes) ^ set(second.indexes)
+    if one_sided:
+        raise ValueError(
+            f"Only one input has labels on {', '.join(sorted(map(str, one_sided)))}; "
+            "give them to both or to neither"
+        )
     names = _DEGREES & set(first.coords) & set(second.coords)
     # Latitude or longitude alone is not enough: a whole row of cells can share it.
-    if not {"lat", "lon"} <= left & right:
-        if left - right and right - left:
-            raise ValueError(
-                f"Cannot compare cells by {', '.join(sorted(left))} and "
-                f"{', '.join(sorted(right))}; give the coordinates the same names or "
-                "drop those that are not positions"
-            )
-        names |= left & right
-    for name in sorted(names):
+    located = {*first.lat.dims, *first.lon.dims} if {"lat", "lon"} <= names else set()
+    left, right = _find_positions(first, located), _find_positions(second, located)
+    if left - right and right - left:
+        raise ValueError(
+            f"Cannot compare cells by {', '.join(sorted(left))} and "
+            f"{', '.join(sorted(right))}; give the coordinates the same names or "
+            "drop those that are not positions"
+        )
+    for name in sorted(names | left & right):
         ours, theirs = first[name].variable, second[name].variable
         if ours.sizes != theirs.sizes or not np.allclose(
             ours.values,
@@ -370,10 +380,6 @@ def align_exact(
     first: xr.DataArray, second: xr.DataArray
 ) -> tuple[xr.DataArray, xr.DataArray]:
     """Require the same days and cells, including 2-D latitude and longitude."""
-    if set(first.dims) != set(second.dims):
-        raise ValueError(
-            f"Expected matching dimensions, got {first.dims} and {second.dims}"
-        )
     first, second = rename_cell_coordinates(first), rename_cell_coordinates(second)
     first, second = xr.align(first, match_cells(first, second), join="exact")
     return first, second

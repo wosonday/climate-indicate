@@ -18,7 +18,7 @@ Lần đầu dùng một hàm mất vài giây, vì khi đó các thư viện kh
 | `read_station_table(path, "q", "m3 s-1", stations=None)` | Một tệp CSV, mỗi trạm một cột |
 | `read_netcdf(path, tas="t2m", ...)` | Lưới NetCDF; `path` là một tệp, hoặc một dict cho mỗi biến một tệp |
 
-Cả ba trả về `xarray.Dataset` đã đổi đơn vị, đã kiểm tra giá trị, có ngày thiếu là `NaN`. Dạng tệp và các ví dụ: [input-data-and-conventions.md](input-data-and-conventions.md). Số liệu sai là `ValueError`, lỗi tệp là `OSError`.
+Cả ba trả về `xarray.Dataset` đã đổi đơn vị, đã kiểm tra giá trị, có ngày thiếu là `NaN`. Dạng tệp và các ví dụ: [input-data-and-conventions.md](input-data-and-conventions.md). Số liệu sai hoặc tệp hỏng là `ValueError`, không có tệp là `OSError`.
 
 ```python
 data = ci.read_stations(
