@@ -1,6 +1,7 @@
 """Tests of the swapped-variable check and the list of doubtful temperatures."""
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -69,8 +70,9 @@ def test_other_units_days_and_dimensions_are_rejected() -> None:
     grid = data.rename(station="lat").expand_dims(lon=2)
     with pytest.raises(ValueError, match="tasmax: .* got lon, time, lat"):
         find_suspicious_days(grid)
+    frame: Any = data.isel(station=0).to_dataframe()
     with pytest.raises(TypeError, match=r"an xarray\.Dataset, got DataFrame$"):
-        find_suspicious_days(data.isel(station=0).to_dataframe())  # type: ignore[arg-type]
+        find_suspicious_days(frame)
 
 
 @pytest.mark.parametrize("calendar", ["noleap", "360_day"])
