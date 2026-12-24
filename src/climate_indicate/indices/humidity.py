@@ -8,6 +8,7 @@ from climate_indicate.quality import (
     align_exact,
     check_daily_axis,
     check_units,
+    check_variable,
     count_missing_days,
     get_year_start_freq,
     validate_hourly_summary,
@@ -25,6 +26,7 @@ def _prepare_temperature_humidity(
     check_daily_axis(hurs)
     check_units(tas, "degC")
     check_units(hurs, "%")
+    check_variable(tas, "tas")
     tas, hurs = align_exact(tas, hurs)
     return validate_temperature_values(tas), validate_humidity_values(hurs)
 

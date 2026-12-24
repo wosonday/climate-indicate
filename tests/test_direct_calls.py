@@ -2,11 +2,13 @@
 
 from collections.abc import Callable
 from functools import partial
+from typing import Any
 
 import numpy as np
 import pytest
 import xarray as xr
 
+import climate_indicate as ci
 from climate_indicate.indices.drought import calculate_monthly_total, calculate_spi
 from climate_indicate.indices.precipitation import calculate_rx_nday
 
@@ -55,3 +57,69 @@ def test_tiny_negative_becomes_zero() -> None:
 def test_empty_axis_raises(index: Index) -> None:
     with pytest.raises(ValueError, match="daily"):
         index(_create_rain()[:0])
+
+
+def _create_daily(value: float, units: str, name: str | None = None) -> xr.DataArray:
+    time = xr.date_range("2001-01-01", "2001-12-31", freq="D")
+    values = np.full(time.size, value)
+    return xr.DataArray(values, {"time": time}, "time", name, {"units": units})
+
+
+@pytest.mark.parametrize("name", ["TXx", "TXX", "max", "tx90p"])
+def test_unknown_temperature_extreme_is_rejected(name: Any) -> None:
+    with pytest.raises(ValueError, match=f"one of txx, txn, tnx, tnn, got '{name}'"):
+        ci.calculate_temperature_extreme(_create_daily(30, "degC"), name=name)
+
+
+@pytest.mark.parametrize("name", ["TX90P", "tx95p", "txx"])
+def test_unknown_percentile_index_is_rejected(name: Any) -> None:
+    with pytest.raises(ValueError, match=f"tx90p, tx10p, tn90p, tn10p, got '{name}'"):
+        ci.calculate_percentile_days(_create_daily(30, "degC"), (2001, 2001), name=name)
+
+
+def _calculate_vpd(tas: xr.DataArray) -> xr.Dataset:
+    return ci.calculate_vpd(tas, _create_daily(80, "%", "hurs"))
+
+
+def _calculate_heat_index(tas: xr.DataArray) -> xr.Dataset:
+    return ci.calculate_heat_index(tas, _create_daily(80, "%", "hurs"))
+
+
+def _use_hourly_heat_index(hourly: xr.DataArray) -> xr.Dataset:
+    tas, hurs = _create_daily(30, "degC", "tas"), _create_daily(80, "%", "hurs")
+    return ci.calculate_heat_index(tas, hurs, heat_index_hourly=hourly)
+
+
+@pytest.mark.parametrize(
+    ("index", "expected", "wrong"),
+    [
+        (partial(ci.calculate_temperature_extreme, name="txx"), "tasmax", "tasmin"),
+        (partial(ci.calculate_temperature_extreme, name="tnx"), "tasmin", "tasmax"),
+        (partial(ci.calculate_percentile_days, reference_period=(2001, 2001), name="tx10p"), "tasmax", "tas"),
+        (partial(ci.calculate_percentile_days, reference_period=(2001, 2001), name="tn90p"), "tasmin", "tasmax"),
+        (partial(ci.calculate_wsdi, reference_period=(2001, 2001)), "tasmax", "tasmin"),
+        (partial(ci.calculate_csdi, reference_period=(2001, 2001)), "tasmin", "tasmax"),
+        (ci.calculate_hot_days, "tasmax", "tasmin"),
+        (ci.calculate_hot_spell, "tasmax", "tas"),
+        (ci.calculate_cold_days, "tas", "tasmin"),
+        (ci.calculate_tropical_nights, "tasmin", "tasmax"),
+        (_calculate_vpd, "tas", "tasmax"),
+        (_calculate_heat_index, "tas", "tasmin"),
+        (_use_hourly_heat_index, "heat_index_hourly", "tasmax"),
+    ],
+)  # fmt: skip
+def test_array_named_after_another_variable_is_rejected(
+    index: Index, expected: str, wrong: str
+) -> None:
+    with pytest.raises(ValueError, match=f"Expected {expected}, got {wrong}"):
+        index(_create_daily(30, "degC", wrong))
+    right = index(_create_daily(30, "degC", expected))
+    for name in (None, "t2m"):
+        xr.testing.assert_identical(index(_create_daily(30, "degC", name)), right)
+
+
+def test_swapped_arguments_of_dtr_are_rejected() -> None:
+    tasmin, tasmax = _create_daily(20, "degC", "tasmin"), _create_daily(30, "degC", "tasmax")
+    with pytest.raises(ValueError, match="Expected tasmin, got tasmax"):
+        ci.calculate_dtr(tasmax, tasmin)
+    assert ci.calculate_dtr(tasmin, tasmax).dtr.item() == 10

@@ -23,6 +23,8 @@ def get_year_start_freq(year_start_month: int) -> str:
     return YEAR_START_FREQS[year_start_month - 1]
 
 
+# These share the unit degC, so only the name of an array tells them apart.
+_TEMPERATURES = ("tasmax", "tasmin", "tas", "heat_index_hourly")
 _TEMPERATURE_RANGE = (-90, 60)
 TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
@@ -170,6 +172,7 @@ def validate_hourly_summary(da: xr.DataArray, name: str) -> xr.DataArray:
     units, low, high = _HOURLY_RULES[name]
     check_daily_axis(da)
     check_units(da, units)
+    check_variable(da, name)
     return _validate_range(da, low, high, f"{name} ({units})")
 
 
@@ -247,6 +250,14 @@ def check_daily_axis(pr: xr.DataArray) -> None:
         or not np.all((dates[1:] - dates[:-1]) == timedelta(days=1))
     ):
         raise ValueError("Expected a continuous daily time axis")
+
+
+def check_variable(da: xr.DataArray, expected: str) -> None:
+    """Reject an array named after another temperature; other names are accepted."""
+    if da.name != expected and da.name in _TEMPERATURES:
+        raise ValueError(
+            f"Expected {expected}, got {da.name}; rename the array if it is the right one"
+        )
 
 
 def check_precipitation_units(pr: xr.DataArray) -> None:

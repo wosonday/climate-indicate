@@ -314,6 +314,7 @@ def test_constant_series_and_post_reference_warming() -> None:
         name="tasmax",
     )
     assert (calculate_tx90p(constant, REFERENCE)["tx90p"].values == 0.0).all()
+    constant = constant.rename("tasmin")
     assert (calculate_tn10p(constant, REFERENCE)["tn10p"].values == 0.0).all()
 
     tasmin, tasmax = _random_pair("1981-01-01", "2015-12-31", seed=41)
@@ -433,7 +434,7 @@ def test_dask_equals_memory_and_stays_lazy() -> None:
 
 
 def test_integer_input_does_not_overflow() -> None:
-    tasmin = _daily_series(np.full(365, 20)).astype("uint8")
+    tasmin = _daily_series(np.full(365, 20), name="tasmin").astype("uint8")
     tasmax = _daily_series(np.full(365, 30)).astype("uint8")
     tasmax[4] = 15
     result = calculate_dtr(tasmin, tasmax)
@@ -482,4 +483,5 @@ def test_threshold_coverage_pools_edge_windows() -> None:
 def test_constant_float32_series_has_no_exceedance(value: float) -> None:
     tasmax = _daily_series(np.full(365 * 30 + 7, value)).astype("float32")
     assert (calculate_tx90p(tasmax, (2001, 2030)).tx90p == 0).all()
-    assert (calculate_tn10p(tasmax, (2001, 2030)).tn10p == 0).all()
+    tasmin = tasmax.rename("tasmin")
+    assert (calculate_tn10p(tasmin, (2001, 2030)).tn10p == 0).all()
