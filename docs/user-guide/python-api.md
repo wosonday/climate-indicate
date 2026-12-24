@@ -10,21 +10,64 @@ import climate_indicate as ci
 
 Lần đầu dùng một hàm mất vài giây, vì khi đó các thư viện khoa học mới được nạp.
 
-## Đọc số liệu
+## Đưa số liệu vào
 
-| Hàm | Dùng khi |
+| Số liệu của bạn | Hàm |
 |---|---|
-| `read_stations(folder, stations, pr=("rain", "mm d-1"), ...)` | Mỗi trạm một tệp CSV |
-| `read_station_table(path, "q", "m3 s-1", stations=None)` | Một tệp CSV, mỗi trạm một cột |
-| `read_netcdf(path, tas="t2m", ...)` | Lưới NetCDF; `path` là một tệp, hoặc một dict cho mỗi biến một tệp |
+| Bảng pandas, mảng NumPy hoặc xarray | `prepare(data, "pr", "mm d-1")` |
+| Mỗi trạm một tệp CSV hoặc Parquet | `read_stations(folder, stations, pr=("rain", "mm d-1"), ...)` |
+| Một tệp CSV hoặc Parquet, mỗi trạm một cột | `read_station_table(path, "q", "m3 s-1", stations=None)` |
+| Lưới NetCDF | `read_netcdf(path, tas="t2m", ...)` |
+| Lưới Zarr | `read_zarr(path, tas="t2m", ...)` |
 
-Cả ba trả về `xarray.Dataset` đã đổi đơn vị, đã kiểm tra giá trị, có ngày thiếu là `NaN`. Dạng tệp và các ví dụ: [input-data-and-conventions.md](input-data-and-conventions.md). Số liệu sai hoặc tệp hỏng là `ValueError`, không có tệp là `OSError`.
+Đường nào cũng qua cùng một bước tiền xử lý, và hàm chỉ số chỉ nhận số liệu đã qua bước này:
+
+1. Xếp ngày theo thứ tự và thêm ngày vắng mặt dưới dạng `NaN`. Ngày trùng hoặc số liệu không theo ngày là lỗi.
+2. Đổi các mã thiếu ghi trong `missing=`, như `missing=[-99, 9999]`, thành `NaN`.
+3. Đổi sang [đơn vị chung](input-data-and-conventions.md#biến-và-đơn-vị).
+4. Kiểm tra giá trị. Giá trị vô lý là lỗi, kèm tên trạm và ngày đầu tiên.
+
+`prepare` trả về một biến (`xarray.DataArray`), các hàm đọc tệp trả về nhiều biến (`xarray.Dataset`). Số liệu sai hoặc tệp hỏng là `ValueError`, không có tệp là `OSError`.
+
+### Từ bảng và mảng
+
+```python
+import numpy as np
+import pandas as pd
+
+hue = pd.read_csv("weather/HUE.csv", index_col="date", parse_dates=True)
+danang = pd.read_csv("weather/DANANG.csv", index_col="date", parse_dates=True)
+
+# One station: one column of the table
+tasmax = ci.prepare(hue["tmax"], "tasmax", "degC")
+
+# Several stations: a table with one column each
+rain = pd.DataFrame({"HUE": hue["rain"], "DANANG": danang["rain"]})
+pr = ci.prepare(rain, "pr", "mm d-1", missing=[-99])
+print(ci.calculate_rx_nday(pr, days=1)["rx1day"].to_pandas().head())
+
+# NumPy: days on the first axis, listed in time
+days = pd.date_range("2001-01-01", "2003-12-31")
+flow = np.linspace(900.0, 100.0, days.size)
+q = ci.prepare(flow, "q", "l s-1", time=days)  # converted to m3 s-1
+```
+
+- **pandas:** chỉ mục (index) của bảng là ngày. Bảng dài, mỗi dòng là một trạm và một ngày, thì xoay trước: `long.pivot(index="date", columns="station", values="rain")`.
+- **NumPy:** với nhiều trạm, nên đổi thành bảng pandas để kết quả mang mã trạm.
+- **xarray:** chiều thời gian tên là `time` hoặc `valid_time`. Đơn vị lấy từ thuộc tính `units`, chỉ cần ghi khi mảng không có.
+- **Số liệu trên mạng:** mở bằng `xr.open_zarr(url)` hoặc `xr.open_dataset(url)`, rồi đưa từng biến vào `prepare`.
+
+### Từ tệp
 
 ```python
 data = ci.read_stations(
     "weather/", "stations.csv", pr=("rain", "mm d-1"), tasmax=("tmax", "degC")
 )
 ```
+
+Dạng tệp và ví dụ cho từng loại: [input-data-and-conventions.md](input-data-and-conventions.md).
+
+### Xem ngày đáng ngờ
 
 Với nhiệt độ của trạm, nên xem các ngày đáng ngờ trước khi tính chỉ số. Hàm trả về một bảng pandas và không sửa số liệu; cách đọc bảng: [temperature-indices.md](../temperature-indices.md#6-tìm-ngày-đáng-ngờ-trước-khi-dùng-kết-quả).
 
@@ -50,6 +93,8 @@ hot.to_netcdf("hot_days.nc")
 - Hàm nhiệt độ báo lỗi khi mảng mang tên một biến nhiệt độ khác, ví dụ đưa `data["tasmin"]` vào `calculate_hot_days`. Mảng không tên hoặc mang tên lạ như `t2m` thì hàm không nhận ra được, nên hãy đưa đúng biến.
 - Số phần trăm viết là 95, không viết 0.95.
 
+## AEP từ trị số năm
+
 AEP tính từ chuỗi trị số năm, dùng được với chuỗi năm bất kỳ có đơn vị `mm`, `degC` hoặc `m3 s-1`. Hàm chọn phía theo tên chuỗi: `tnn`, `txn`, `q_min`, `q7min`, `q30min`… là trị số thấp, mọi tên khác là trị số cao. Với chuỗi tên khác, ghi `is_lowest=True` nếu cần phía thấp.
 
 ```python
@@ -57,30 +102,28 @@ levels = ci.calculate_aep(rx7day["rx7day"], [5, 10], (1981, 2010))
 print(levels["aep_rx7day"].to_pandas())
 ```
 
-## Dùng mảng có sẵn
-
-Hàm chỉ nhận `xarray.DataArray`; mảng numpy hoặc bảng pandas phải đổi sang dạng này trước, như ví dụ dưới. Mảng cần có chiều `time` theo ngày liên tục và thuộc tính `units` ghi đúng từng ký tự: `mm d-1` (`pr`), `degC` (nhiệt độ, `heat_index_hourly`), `%` (`hurs`), `m3 s-1` (`q`), `kPa` (`vpd_hourly`). Ý nghĩa từng biến: [bảng biến](input-data-and-conventions.md#biến-và-đơn-vị). Các hàm `standardize_*` đổi đơn vị và kiểm tra giá trị; `standardize_daily_time` thêm các ngày vắng mặt dưới dạng `NaN`.
+`prepare` chỉ dành cho số liệu ngày. Chuỗi trị số năm có sẵn, như đỉnh lũ năm, thì đổi thẳng sang xarray:
 
 ```python
-import numpy as np
-import pandas as pd
 import xarray as xr
 
-time = pd.date_range("2001-01-01", "2003-12-31")
-flow = xr.DataArray(np.linspace(900.0, 100.0, time.size), {"time": time}, "time")
-q = ci.standardize_discharge(flow, "l s-1")     # converted to m3 s-1
-q7min = ci.calculate_q_lowest(q, year_start_month=6, days=7)
-print(q7min.to_dataframe())
+peaks = pd.Series(np.random.default_rng(1).gumbel(3000, 900, 30), index=range(1991, 2021))
+years = pd.to_datetime(peaks.index.astype(str))  # 1991 becomes 1991-01-01
+yearly = xr.DataArray(peaks.to_numpy(), {"time": years}, "time", "peak", {"units": "m3 s-1"})
+print(ci.calculate_aep(yearly, [1, 5, 10])["aep_peak"].to_series())
 ```
 
 ## Lỗi thường gặp khi gọi hàm
 
 | Thông báo chứa | Cách xử lý |
 |---|---|
-| `Expected an xarray.DataArray` | Đưa một biến, như `data["pr"]`, không đưa cả Dataset, mảng numpy hay bảng pandas |
-| `Expected units` | Đổi đơn vị bằng hàm `standardize_*` ghi trong thông báo |
-| `Expected a continuous daily time axis` | Thêm ngày vắng mặt bằng `standardize_daily_time` |
-| `Expected a time axis with dates` | Trục `time` là số thứ tự hoặc số năm. Đổi năm thành ngày: `pd.to_datetime(years, format="%Y")` |
+| `Expected an xarray.DataArray` | Đưa một biến, như `data["pr"]`, không đưa cả Dataset. Bảng pandas và mảng NumPy phải qua `prepare` trước |
+| `Expected units`, `Expected a continuous daily time axis` | Số liệu chưa qua `prepare` |
+| `no dates in the index of the table` | Đọc bảng bằng `pd.read_csv(path, index_col="date", parse_dates=True)`, hoặc đổi chỉ mục: `table.index = pd.to_datetime(table.index)` |
+| `is a variable, not a station` | Bảng có mỗi cột một biến: đưa từng cột, như `table["pr"]` |
+| `holds ..., not numbers` | Cột có chữ. Sửa nguồn, hoặc đổi chữ thành `NaN`: `pd.to_numeric(column, errors="coerce")` |
+| `dates have a time zone` | Đổi về giờ địa phương trước khi gộp thành ngày, rồi `table.tz_localize(None)` |
+| `no dates on the time axis` | Trục `time` là số thứ tự, chữ hoặc số năm. Đổi năm thành ngày: `pd.to_datetime(years.astype(str))` |
 | `Expected tasmax, got tasmin` | Đưa đúng biến. Nếu chỉ tên mảng sai thì đổi tên: `da.rename("tasmax")` |
 | `name must be one of` | Viết đúng tên chỉ số, chữ thường: `txx`, `tx90p` |
 | `at least 1 and below 100` | Viết 95 thay cho 0.95 |
@@ -89,12 +132,11 @@ Lỗi của số liệu: [bảng này](input-data-and-conventions.md#lỗi-thư�
 
 ## Lưới lớn: tốc độ và bộ nhớ
 
-`read_netcdf` quét hết giá trị một lần để kiểm tra, nên mất thời gian với lưới lớn, nhưng không giữ chúng trong bộ nhớ. Khi tính, giá trị được đọc lại theo khối. Vì vậy:
+`read_netcdf`, `read_zarr` và `prepare` quét hết giá trị một lần để kiểm tra, nên mất thời gian với lưới lớn, nhưng không giữ chúng trong bộ nhớ. Khi tính, giá trị được đọc lại theo khối. Vì vậy:
 
 - Dùng `with` để đóng tệp khi xong, và gọi `.load()` hoặc `.to_netcdf()` **bên trong** khối `with`.
 - Lưới nhỏ (đến khoảng 100 MB, tức 2.000 ô × 34 năm × 1 biến float32) nên nạp hết trước, bằng `data = data.load()`. Các chỉ số theo tháng (`spi`, `sri`, `vpd`, `hurs_mean`) khi đó nhanh hơn nhiều.
 - Chỉ số phân vị theo ngày (`tx90p`, `tn10p`, `tx10p`, `tn90p`, `wsdi`, `csdi`) tốn bộ nhớ nhất: 3,2 GB cho 100 MB đầu vào. Nên thử trên một vùng nhỏ trước.
-- Với mảng dask tự tạo, không qua các hàm đọc, hàm chỉ số chỉ báo giá trị vô lý lúc tính.
 
 ## Ẩn nhật ký của thư viện SPI
 
@@ -135,4 +177,4 @@ spi = ci.calculate_spi(data["pr"], [3], (1981, 2010))
 | | `calculate_high_flow`, `calculate_low_flow` | `reference_period`, `exceedance`, `year_start_month` |
 | AEP | `calculate_aep` (nhận chuỗi trị số năm) | `percent`, `period`, `is_lowest=` |
 
-`days=`, `percent=`, `percentile=` nhận cả trị số ngoài các `id` có sẵn, như `days=7` ở trên. Các đường import cũ, như `from climate_indicate.indices.drought import calculate_spi`, vẫn dùng được.
+`days=`, `percent=`, `percentile=` nhận cả trị số ngoài các `id` có sẵn, như `days=7` ở trên. Các hàm `standardize_*` là từng bước bên trong `prepare`, vẫn gọi riêng được. Các đường import cũ, như `from climate_indicate.indices.drought import calculate_spi`, vẫn dùng được.

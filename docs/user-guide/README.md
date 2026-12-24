@@ -1,10 +1,10 @@
 # Hướng dẫn sử dụng climate-indicate
 
-`climate-indicate` tính các chỉ số mưa, nhiệt độ, độ ẩm, hạn và dòng chảy từ số liệu **ngày**. Cách dùng chính là gọi từ Python: đọc số liệu, gọi hàm, nhận về `xarray.Dataset`.
+`climate-indicate` tính các chỉ số mưa, nhiệt độ, độ ẩm, hạn và dòng chảy từ số liệu **ngày**. Cách dùng chính là gọi từ Python: đưa số liệu vào, gọi hàm, nhận về `xarray.Dataset`. Số liệu vào là bảng pandas, mảng NumPy hoặc xarray, hay tệp CSV, Parquet, NetCDF, Zarr.
 
 | Bạn cần | Đọc |
 |---|---|
-| Đọc số liệu, gọi hàm, lưu kết quả | [python-api.md](python-api.md) |
+| Đưa số liệu vào, gọi hàm, lưu kết quả | [python-api.md](python-api.md) |
 | Chuẩn bị tệp số liệu, đơn vị, xử lý lỗi số liệu | [input-data-and-conventions.md](input-data-and-conventions.md) |
 | Tra công thức, hàm, đơn vị của từng chỉ số | [indices.md](indices.md) |
 | Chọn Tmax, Tmin, tìm ngày sai trong số liệu trạm | [../temperature-indices.md](../temperature-indices.md) |

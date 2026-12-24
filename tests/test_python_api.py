@@ -244,6 +244,11 @@ def _write_docs_inputs() -> dict[str, object]:
     )
     table = "date,Q_BA_0001,Q_BA_0003\n2001-01-01,12.5,30.1\n2001-01-02,12,30\n"
     Path("daily_streamflow.csv").write_text(table, encoding="utf-8")
+    pd.read_csv("daily_streamflow.csv").to_parquet("daily_streamflow.parquet")
+    with xr.open_dataset("tasmax_day.nc", engine="h5netcdf") as grid:
+        rain = grid.rename(tasmax="tp").assign_attrs() * 0 + 5
+        rain.tp.attrs["units"] = "mm"
+        rain.to_zarr("rain.zarr", consolidated=False)
     script = runpy.run_path(str(ROOT / "docs/examples/make_temperature_example.py"))
     script["main"](Path("../climate-example"))
     time = pd.date_range("2001-01-01", periods=72, freq="h")

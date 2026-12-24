@@ -2,7 +2,7 @@
 
 [Mục lục](README.md) · [Python](python-api.md) · [Số liệu](input-data-and-conventions.md) · [Chỉ số](indices.md)
 
-Đây là lớp phụ bên trên [Python API](python-api.md): cùng phép đọc, cùng hàm, cùng kết quả. Dùng khi muốn tính nhiều chỉ số một lượt và lưu lại cấu hình cùng phiên bản thư viện.
+Đây là lớp phụ bên trên [Python API](python-api.md): cùng phép đọc, cùng hàm, cùng kết quả. Dùng khi muốn tính nhiều chỉ số một lượt và lưu lại cấu hình cùng phiên bản thư viện. Lớp này chỉ đọc CSV và NetCDF, và không có `missing`; Parquet, Zarr, bảng pandas và mảng thì dùng từ Python.
 
 ## Ví dụ
 

@@ -4,9 +4,9 @@
 
 ## Biến và đơn vị
 
-Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, dùng làm tên tham số khi đọc, như `pr=("rain", "mm d-1")`.
+Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, dùng khi đọc tệp, như `pr=("rain", "mm d-1")`, và khi đưa bảng hoặc mảng vào, như `prepare(table, "pr", "mm d-1")`. Các quy tắc dưới đây áp dụng cho mọi đường vào.
 
-| Tên | Đại lượng | Đơn vị sau khi đọc | Giá trị làm chương trình dừng |
+| Tên | Đại lượng | Đơn vị chung | Giá trị làm chương trình dừng |
 |---|---|---|---|
 | `pr` | Mưa ngày | mm/ngày | dưới -0,01 hoặc trên 3.000 |
 | `tasmax`, `tasmin`, `tas` | Nhiệt độ cao nhất, thấp nhất, trung bình ngày | °C | ngoài -90 đến 60 |
@@ -24,21 +24,34 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 - Ngày thiếu luôn là `NaN`, không bao giờ là 0. Ngày vắng mặt trong tệp cũng là ngày thiếu.
 - Ngày trùng nhau hoặc số liệu không theo ngày làm chương trình dừng.
 
-## Trạm: thư mục CSV
+## Mã của giá trị thiếu
 
-Mỗi trạm một tệp `<id>.csv`, mã hóa UTF-8, có cột `date` (`YYYY-MM-DD` hoặc `YYYYMMDD`) và một cột cho mỗi biến. Hai cột cùng tên là lỗi nếu cột đó được đọc. Giá trị thiếu để trống hoặc ghi `NA`.
-
-Danh sách trạm là một tệp CSV khác, liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
+Trong CSV, ô trống và `NA` là giá trị thiếu. Nếu số liệu dùng một con số để ghi giá trị thiếu, khai báo bằng `missing`, theo đơn vị gốc của số liệu. `prepare` và mọi hàm đọc đều có tham số này:
 
 ```python
 import climate_indicate as ci
 
+data = ci.read_stations(
+    "weather/", "stations.csv", missing=[-99, 9999], pr=("rain", "mm d-1")
+)
+```
+
+Mã không khai báo thường làm chương trình dừng vì nằm ngoài giới hạn. Mã nằm trong giới hạn thì không phát hiện được, ví dụ `-9` hoặc `-1` trong cột nhiệt độ.
+
+## Trạm: mỗi trạm một tệp
+
+Mỗi trạm một tệp `<id>.csv` hoặc `<id>.parquet`, có cột `date` và một cột cho mỗi biến. Danh sách trạm là một tệp CSV khác, liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
+
+```python
 data = ci.read_stations("weather/", "stations.csv", pr=("rain", "mm d-1"))
 ```
 
-CSV không ghi đơn vị, nên luôn phải khai báo. Mọi trạm dùng chung tên cột.
+Hai loại tệp này không ghi đơn vị, nên luôn phải khai báo. Mọi trạm dùng chung tên cột. Hai cột cùng tên là lỗi nếu cột đó được đọc.
 
-## Trạm: một tệp CSV cho mọi trạm
+- **CSV:** mã hóa UTF-8, ngày viết `YYYY-MM-DD` hoặc `YYYYMMDD`.
+- **Parquet:** cột `date` là kiểu ngày, hoặc viết như trong CSV. Bảng pandas lưu kèm chỉ mục ngày cũng đọc được. Cần gói `pyarrow`, xem [cài đặt](../../README.md#cài-đặt).
+
+## Trạm: một tệp cho mọi trạm
 
 Mỗi cột ngoài `date` là một trạm, và cả tệp chỉ chứa một biến:
 
@@ -49,13 +62,14 @@ date,Q_BA_0001,Q_BA_0003
 
 ```python
 flow = ci.read_station_table("daily_streamflow.csv", "q", "m3 s-1")
+flow = ci.read_station_table("daily_streamflow.parquet", "q", "m3 s-1")
 ```
 
 Tham số `stations` là tùy chọn. Khi có, kết quả có thêm tọa độ và chỉ những trạm trong danh sách được đọc.
 
-## Lưới: NetCDF
+## Lưới: NetCDF và Zarr
 
-Đọc được NetCDF4 và NetCDF3, trừ loại NetCDF3 64-bit data (CDF-5). Mọi biến trong một tệp, hoặc mỗi biến một tệp.
+`read_netcdf` đọc NetCDF4 và NetCDF3, trừ loại NetCDF3 64-bit data (CDF-5). `read_zarr` đọc kho Zarr định dạng 2 và 3 trên máy, `path` là thư mục của kho. Hai hàm dùng giống nhau: mọi biến ở một nguồn, hoặc mỗi biến một nguồn.
 
 - Các biến phải cùng ngày và cùng ô. Kinh độ, vĩ độ lệch nhau đến 0,0001 độ vẫn là cùng ô, vì tệp lưu 32 bit và tệp lưu 64 bit làm tròn khác nhau. Kết quả mang tọa độ của biến khai báo trước.
 - Nếu lưới không có trục tọa độ, hoặc trục chỉ đánh số 0, 1, 2…, mà ghi vị trí từng ô bằng biến phụ, tên các biến phụ đó phải giống nhau giữa các tệp, ví dụ cùng là `lat`, `lon`.
@@ -72,6 +86,17 @@ with ci.read_netcdf(files, tasmax="tasmax", tasmin=("tasmin", "K")) as grid:
 
 Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn vị hoặc ghi giá trị giữ chỗ. Nếu cả hai đều có mà khác nhau, chương trình dừng.
 
+### Riêng với Zarr
+
+```python
+with ci.read_zarr("rain.zarr", pr="tp") as grid:
+    rx1day = ci.calculate_rx_nday(grid["pr"], days=1).load()
+```
+
+- Cần gói `zarr`, xem [cài đặt](../../README.md#cài-đặt).
+- **Kho chép thiếu tệp không phải là lỗi.** Zarr coi một phần vắng mặt là phần chỉ chứa giá trị nền. Giá trị nền thường là `NaN`, nên các ngày đó thành ngày thiếu. Khi giá trị nền là một con số, như 0, chương trình cảnh báo `parts of ... are absent and read as 0`. Kho đủ tệp cũng có thể gặp cảnh báo này, vì nhiều công cụ không ghi những phần toàn số 0. Nếu kho được chép từ nơi khác, hãy so số tệp với bản gốc.
+- Kho trên mạng hoặc trong tệp zip: mở bằng `xr.open_zarr`, rồi đưa từng biến vào [`prepare`](python-api.md#từ-bảng-và-mảng). Cách này không có cảnh báo trên.
+
 ## Lỗi thường gặp
 
 | Thông báo chứa | Cách xử lý |
@@ -81,17 +106,21 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp |
 | `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, như `pr=("pr", "mm d-1")`, hoặc sửa đơn vị viết sai |
 | `no column for station` | Danh sách trạm có mã không phải là một cột của tệp |
-| `outside` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`, `9999` hoặc đơn vị khai báo sai; mã thiếu thì để ô trống hoặc ghi `NA` |
+| `outside` | Số liệu có giá trị vô lý, thường là mã thiếu hoặc đơn vị khai báo sai. Mã thiếu thì khai báo: `missing=[-99, 9999]` |
 | `may be fractions` | Độ ẩm là tỷ số 0–1: khai báo đơn vị `"1"` |
 | `are the two swapped?` | `tasmax` và `tasmin` có thể bị khai báo ngược |
 | `Expected 2 fields in line 5, saw 3` | Dòng đó của tệp CSV có dấu phẩy thập phân hoặc thừa cột. Nếu là `Expected 1 fields`, tệp ngăn cột bằng dấu khác, như `;`; lưu lại với dấu phẩy |
 | `more than one column` | Tệp CSV có hai cột cùng tên; đổi tên hoặc xóa một cột |
 | `not UTF-8 text` | Lưu lại tệp CSV bằng mã hóa UTF-8 (trong Excel: "CSV UTF-8") |
-| `has no dates` | Trục thời gian của tệp NetCDF chỉ có số thứ tự, không có ngày |
+| `dates must be YYYY-MM-DD` | Ngày viết kiểu khác, như `31/12/2001`, hoặc có ô ngày bị trống |
+| `both ... and ...; keep one` | Một trạm có cả tệp `.csv` và tệp `.parquet`; giữ một tệp |
+| `no dates on the time axis` | Trục thời gian của tệp chỉ có số thứ tự, không có ngày |
 | `days or cells differ` | Các biến không cùng ngày hoặc cùng ô; phần sau của thông báo nêu trục bị lệch, như `time` hoặc `lat` |
 | `Cannot compare cells` | Hai tệp đặt tên tọa độ khác nhau, như `lat` và `nav_lat`; đổi cho giống nhau |
 | `Only one input has labels` | Một bên có mã trạm hoặc trục tọa độ, bên kia không có; gắn cho cả hai |
-| `cannot be read as NetCDF` | Tệp bị hỏng, tải dở dang, hoặc là loại tệp khác. Tệp CDF-5 thì đổi sang NetCDF4 |
+| `cannot be read as` | Tệp hoặc kho bị hỏng, tải dở dang, hoặc là loại khác. Tệp CDF-5 thì đổi sang NetCDF4 |
+| `is a folder; read_zarr` | Kho Zarr là một thư mục: dùng `read_zarr`, không dùng `read_netcdf` |
+| `package is required`, `Import pyarrow failed` | Cài thêm `zarr` hoặc `pyarrow`, xem [cài đặt](../../README.md#cài-đặt) |
 | `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |
 
 ## Độ ẩm từ ERA5-Land

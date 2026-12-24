@@ -1,8 +1,8 @@
-"""Climate indices from station CSV and gridded data.
+"""Climate indices from daily station and gridded data.
 
-Read data with read_stations, read_station_table or read_netcdf, then pass its
-variables to the calculate_* functions. find_suspicious_days lists station
-temperatures to look at first.
+prepare takes pandas, NumPy and xarray data; read_stations, read_station_table,
+read_netcdf and read_zarr take files. Pass the variables to the calculate_* functions.
+find_suspicious_days lists station temperatures to look at first.
 """
 
 import logging
