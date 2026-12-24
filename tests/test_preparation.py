@@ -10,7 +10,8 @@ import xarray as xr
 
 import climate_indicate as ci
 
-DAYS = pd.date_range("2001-01-01", periods=5)
+DAYS = pd.date_range("2001-01-01", periods=5, name="date")
+TIME = DAYS.to_numpy()
 RAIN = [0.0, 12.5, 3.0, 0.0, 40.0]
 
 
@@ -33,11 +34,17 @@ def test_series_array_and_table_give_the_same_values() -> None:
     from_series = ci.prepare(column, "pr", "mm d-1")
     from_numpy = ci.prepare(np.array(RAIN), "pr", "mm d-1", time=DAYS)
     from_xarray = ci.prepare(
-        xr.DataArray(RAIN, {"time": DAYS}, "time", "rain", {"units": "mm"}), "pr"
+        xr.DataArray(RAIN, {"time": TIME}, "time", "rain", {"units": "mm"}), "pr"
     )
     assert from_series.dims == ("time",)
     xr.testing.assert_identical(from_series, from_numpy)
     xr.testing.assert_identical(from_series, from_xarray)
+
+
+def test_masked_values_of_an_array_are_missing() -> None:
+    values = np.ma.masked_equal([1, -99, 3], -99)
+    pr = ci.prepare(values, "pr", "mm d-1", time=DAYS[:3])
+    np.testing.assert_array_equal(pr.values, [1, np.nan, 3])
 
 
 def test_first_axis_of_an_array_is_time() -> None:
@@ -60,7 +67,7 @@ def test_time_axis_of_a_grid_comes_first() -> None:
     values = np.arange(10.0).reshape(2, 5)
     grid = xr.DataArray(
         values,
-        {"latitude": ("x", [16.0, 17.0]), "valid_time": DAYS + pd.Timedelta(hours=7)},
+        {"latitude": ("x", [16.0, 17.0]), "valid_time": TIME + np.timedelta64(7, "h")},
         ("x", "valid_time"),
         attrs={"units": "K"},
     )
@@ -104,7 +111,7 @@ def test_missing_codes_are_finite_numbers(missing: Any) -> None:
 
 def test_lazy_grid_stays_lazy() -> None:
     values = xr.DataArray(
-        np.full((5, 2), -99.0), {"time": DAYS}, ("time", "x"), attrs={"units": "mm"}
+        np.full((5, 2), -99.0), {"time": TIME}, ("time", "x"), attrs={"units": "mm"}
     )
     pr = ci.prepare(values.chunk(), "pr", missing=-99)
     assert pr.chunks is not None
@@ -118,11 +125,20 @@ def test_lazy_grid_stays_lazy() -> None:
         DAYS.strftime("%Y-%m-%d"),
         DAYS.to_period("D"),
         pd.Index([day.date() for day in DAYS]),
+        pd.MultiIndex.from_product([DAYS, ["HUE"]]),
     ],
 )
 def test_table_needs_dates_in_its_index(index: Any) -> None:
-    with pytest.raises(ValueError, match=r"pr: no dates .*pd\.to_datetime"):
-        ci.prepare(_create_table(index), "pr", "mm d-1")
+    table = _create_table(index)
+    for wrong in (table, table["HUE"], table.assign(date="2001-01-01")):
+        with pytest.raises(ValueError, match="pr: no dates in the index of the table"):
+            ci.prepare(wrong, "pr", "mm d-1")
+
+
+def test_array_needs_dates() -> None:
+    for time in (range(5), DAYS.strftime("%Y-%m-%d"), DAYS.date):
+        with pytest.raises(ValueError, match=r"pr: no dates .*pd\.to_datetime"):
+            ci.prepare(np.array(RAIN), "pr", "mm d-1", time=time)
 
 
 def test_time_zone_and_empty_dates_are_errors() -> None:
@@ -150,8 +166,13 @@ def test_columns_must_be_stations_with_numbers() -> None:
     table = _create_table()
     with pytest.raises(ValueError, match=r"pr: column 'note' holds .*not numbers"):
         ci.prepare(table.assign(note="wet"), "pr", "mm d-1")
-    with pytest.raises(ValueError, match=r"pr: column 'HUE' holds .*not numbers"):
-        ci.prepare(table.astype(str), "pr", "mm d-1")
+    for wrong in (table.astype(str), table > 1, table + 1j):
+        with pytest.raises(ValueError, match=r"pr: column 'HUE' holds .*not numbers"):
+            ci.prepare(wrong, "pr", "mm d-1")
+        with pytest.raises(ValueError, match=r"pr: values are .*not numbers"):
+            ci.prepare(wrong.to_numpy(), "pr", "mm d-1", time=DAYS)
+    with pytest.raises(ValueError, match=r"pr: 2 levels of columns.*table\['rain'\]"):
+        ci.prepare(pd.concat({"rain": table}, axis="columns"), "pr", "mm d-1")
     with pytest.raises(ValueError, match="pr: more than one column 'HUE'"):
         ci.prepare(table.set_axis(["HUE", "HUE"], axis="columns"), "pr", "mm d-1")
     # A table of one station with a column per variable is easy to give by mistake.

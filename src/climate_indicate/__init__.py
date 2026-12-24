@@ -73,6 +73,7 @@ if TYPE_CHECKING:
         read_netcdf,
         read_station_table,
         read_stations,
+        read_zarr,
     )
     from climate_indicate.suspicious_days import find_suspicious_days
 
@@ -116,6 +117,7 @@ __all__ = [
     "read_netcdf",
     "read_station_table",
     "read_stations",
+    "read_zarr",
     "standardize_daily_time",
     "standardize_discharge",
     "standardize_hourly_summary",
@@ -184,6 +186,7 @@ _MODULES = {
         "read_netcdf",
         "read_station_table",
         "read_stations",
+        "read_zarr",
     ),
     "suspicious_days": ("find_suspicious_days",),
 }

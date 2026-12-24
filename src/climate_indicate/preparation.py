@@ -9,6 +9,7 @@ import xarray as xr
 
 from climate_indicate.config import HOURLY_VARIABLES, VariableName
 from climate_indicate.quality import (
+    DATE_INDEXES,
     check_array,
     check_dates,
     check_variable,
@@ -23,6 +24,8 @@ from climate_indicate.quality import (
 
 # Relative; float32 and packed integers hold -99.9 with an error of about 1e-7.
 _CODE_MARGIN = 1e-6
+# Kinds of dtype of integers and decimals, in NumPy and in pandas.
+_NUMBER_KINDS = "iuf"
 
 
 def is_text(value: object) -> bool:
@@ -72,12 +75,22 @@ def arrange_days(da: xr.DataArray, source: str) -> xr.DataArray:
 
 def _read_pandas(table: pd.Series | pd.DataFrame, variable: str) -> xr.DataArray:
     """Take the index as days and each column of a table as a station."""
+    if not isinstance(table.index, DATE_INDEXES):
+        raise ValueError(
+            f"{variable}: no dates in the index of the table; read it with "
+            'index_col="date", parse_dates=True, or use pd.to_datetime'
+        )
     columns = table.to_frame() if isinstance(table, pd.Series) else table
+    if table.ndim == 2 and columns.columns.nlevels > 1:
+        raise ValueError(
+            f"{variable}: {columns.columns.nlevels} levels of columns; choose one, "
+            f"such as table[{columns.columns[0][0]!r}]"
+        )
     repeated = columns.columns[columns.columns.duplicated()]
     if not repeated.empty:
         raise ValueError(f"{variable}: more than one column {repeated[0]!r}")
     for name, dtype in columns.dtypes.items():
-        if not pd.api.types.is_numeric_dtype(dtype):
+        if dtype.kind not in _NUMBER_KINDS:
             raise ValueError(f"{variable}: column {name!r} holds {dtype}, not numbers")
         if table.ndim == 2 and name in get_args(VariableName):
             raise ValueError(
@@ -94,7 +107,8 @@ def _create_array(data: object, variable: str, time: Any) -> xr.DataArray:
                 "time: give the days of a NumPy array, such as "
                 'pd.date_range("2001-01-01", "2001-12-31")'
             )
-        return xr.DataArray(data).rename(dim_0="time").assign_coords(time=time)
+        days = pd.Index(time, name="time")
+        return xr.DataArray(data).rename(dim_0="time").assign_coords(time=days)
     if time is not None:
         raise ValueError(
             "time: only for NumPy arrays; pandas and xarray data hold their days"
@@ -158,7 +172,7 @@ def prepare(
         raise ValueError(f"units: expected text such as 'mm d-1', got {units!r}")
     da = _create_array(data, variable, time)
     check_variable(da, variable)
-    if not np.issubdtype(da.dtype, np.number):
+    if da.dtype.kind not in _NUMBER_KINDS:
         raise ValueError(f"{variable}: values are {da.dtype}, not numbers")
     da = _remove_codes(arrange_days(da, variable), missing)
     return _standardize_values(standardize_daily_time(da), variable, units)

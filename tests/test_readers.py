@@ -625,9 +625,10 @@ def test_file_that_is_not_netcdf_is_named(tmp_path: Path, text: str) -> None:
 
 
 def test_missing_netcdf_file_and_folder_are_named(tmp_path: Path) -> None:
-    for path in (tmp_path / "rain.nc", tmp_path):
-        with pytest.raises(FileNotFoundError, match=rf"^No such file: .*{path.name}$"):
-            ci.read_netcdf(path, pr="tp")
+    with pytest.raises(FileNotFoundError, match=r"^No such file: .*rain\.nc$"):
+        ci.read_netcdf(tmp_path / "rain.nc", pr="tp")
+    with pytest.raises(IsADirectoryError, match=rf"{tmp_path.name} is a folder"):
+        ci.read_netcdf(tmp_path, pr="tp")
 
 
 def test_netcdf3_file_is_always_read_by_scipy(
