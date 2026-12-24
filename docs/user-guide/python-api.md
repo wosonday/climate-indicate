@@ -89,7 +89,7 @@ hot.to_netcdf("hot_days.nc")
 
 - Mỗi hàm trả về một `xarray.Dataset`, trừ `calculate_monthly_total` trả về một `xarray.DataArray` (mm). Tên và nghĩa các cột: [indices.md](indices.md).
 - `time` là ngày đầu của năm hoặc tháng. `year_start_month=5` nghĩa là năm tính từ tháng 5.
-- Mỗi cột chỉ mang thuộc tính `units`. Mô tả của số liệu ngày, như `long_name`, không được chép sang.
+- Mỗi cột chỉ mang thuộc tính `units`, và `grid_mapping` nếu mảng có kèm phép chiếu bản đồ. Mô tả của số liệu ngày, như `long_name`, không được chép sang.
 - Hàm nhiệt độ báo lỗi khi mảng mang tên một biến nhiệt độ khác, ví dụ đưa `data["tasmin"]` vào `calculate_hot_days`. Mảng không tên hoặc mang tên lạ như `t2m` thì hàm không nhận ra được, nên hãy đưa đúng biến.
 - Số phần trăm viết là 95, không viết 0.95.
 
@@ -125,6 +125,7 @@ print(ci.calculate_aep(yearly, [1, 5, 10])["aep_peak"].to_series())
 | `dates have a time zone` | Đổi về giờ địa phương trước khi gộp thành ngày, rồi `table.tz_localize(None)` |
 | `no dates on the time axis` | Trục `time` là số thứ tự, chữ hoặc số năm. Đổi năm thành ngày: `pd.to_datetime(years.astype(str))` |
 | `Expected tasmax, got tasmin` | Đưa đúng biến. Nếu chỉ tên mảng sai thì đổi tên: `da.rename("tasmax")` |
+| `Inputs have different` | Hai biến không cùng trạm hoặc cùng ô; thông báo nêu tọa độ bị lệch, như `'lat'`. Nếu cố ý ghép hai điểm đã chọn, bỏ nhãn của chúng trước: `da.reset_coords(drop=True)` |
 | `name must be one of` | Viết đúng tên chỉ số, chữ thường: `txx`, `tx90p` |
 | `at least 1 and below 100` | Viết 95 thay cho 0.95 |
 

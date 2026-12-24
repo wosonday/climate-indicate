@@ -31,8 +31,13 @@ def gather_time(da: xr.DataArray) -> xr.DataArray:
 
 
 def set_units(da: xr.DataArray, units: str) -> xr.DataArray:
-    """Leave units as the only attribute: the others describe the daily input."""
-    return da.drop_attrs(deep=False).assign_attrs(units=units)
+    """Leave units and the link to a map projection: the rest describes daily input."""
+    link = {
+        key: name
+        for key, name in da.attrs.items()
+        if key == "grid_mapping" and name in da.coords
+    }
+    return da.drop_attrs(deep=False).assign_attrs(link, units=units)
 
 
 def build_yearly_result(

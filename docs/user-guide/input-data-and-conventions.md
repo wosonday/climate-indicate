@@ -103,7 +103,7 @@ with ci.read_zarr("rain.zarr", pr="tp") as grid:
 |---|---|
 | `Unknown variable` | Tên biến phải là một trong bảng trên, như `pr`, không phải tên cột |
 | `expected (column, units)` | Ghi cả tên cột và đơn vị: `pr=("rain", "mm d-1")` |
-| `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp |
+| `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp. Với NetCDF, thông báo liệt kê các biến có trong tệp |
 | `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, như `pr=("pr", "mm d-1")`, hoặc sửa đơn vị viết sai |
 | `no column for station` | Danh sách trạm có mã không phải là một cột của tệp |
 | `outside` | Số liệu có giá trị vô lý, thường là mã thiếu hoặc đơn vị khai báo sai. Mã thiếu thì khai báo: `missing=[-99, 9999]` |

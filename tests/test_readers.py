@@ -610,7 +610,7 @@ def test_cut_netcdf_file_is_named(tmp_path: Path, engine: Any) -> None:
     path = tmp_path / "cut.nc"
     _create_grid().to_netcdf(path, engine=engine)
     content = path.read_bytes()
-    for size in (len(content) // 2, 100):  # within the data and within the header
+    for size in (len(content) - 8, len(content) // 2, 100):
         path.write_bytes(content[:size])
         with pytest.raises(ValueError, match=r"^cut\.nc: cannot be read as NetCDF"):
             ci.read_netcdf(path, pr="tp")
@@ -622,6 +622,12 @@ def test_file_that_is_not_netcdf_is_named(tmp_path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match=r"^text\.nc: cannot be read as NetCDF"):
         ci.read_netcdf(path, pr="tp")
+
+
+def test_missing_variable_is_named_with_those_of_the_file(tmp_path: Path) -> None:
+    _create_grid().to_netcdf(tmp_path / "rain.nc", engine="h5netcdf")
+    with pytest.raises(ValueError, match=r"^rain\.nc: missing variable 'pr'; it has tp$"):
+        ci.read_netcdf(tmp_path / "rain.nc", pr="pr")
 
 
 def test_missing_netcdf_file_and_folder_are_named(tmp_path: Path) -> None:

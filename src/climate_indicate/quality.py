@@ -309,13 +309,12 @@ def rename_cell_coordinates(da: xr.DataArray) -> xr.DataArray:
 
 
 def _is_counter(labels: pd.Index) -> bool:
-    """Tell whether labels only number the cells, from 0 or from 1."""
-    numbers = np.arange(labels.size)
-    return np.array_equal(labels, numbers) or np.array_equal(labels, numbers + 1)
+    """Tell whether labels only number the cells; those of a cut grid start anywhere."""
+    return labels.dtype.kind in "iuf" and bool(np.all(np.diff(labels) == 1))
 
 
 def _find_positions(da: xr.DataArray, located: set[Hashable]) -> set[str]:
-    """Name the numeric coordinates of cells without labels, except on located dimensions."""
+    """Name the coordinates of cells without labels, except on located dimensions."""
     cells = {
         dim
         for dim in set(da.dims) - {"time"} - located
@@ -325,10 +324,25 @@ def _find_positions(da: xr.DataArray, located: set[Hashable]) -> set[str]:
     return {
         str(name)
         for name, values in da.coords.items()
-        if name not in da.indexes
-        and cells & set(values.dims)
-        and np.issubdtype(values.dtype, np.number)
+        if name not in da.indexes and cells & set(values.dims)
     }
+
+
+def _is_same_coordinate(ours: xr.Variable, theirs: xr.Variable) -> bool:
+    """Compare the values of a coordinate; only decimals may differ by rounding."""
+    if ours.sizes != theirs.sizes:
+        return False
+    theirs = theirs.transpose(*ours.dims)
+    kinds = {ours.dtype.kind, theirs.dtype.kind}
+    if "f" not in kinds or not kinds <= set("iuf"):
+        return ours.equals(theirs)
+    # Two cells of an axis can be closer than the margin.
+    is_axis = isinstance(ours, xr.IndexVariable)
+    if is_axis and not np.array_equal(np.argsort(ours.values), np.argsort(theirs.values)):
+        return False
+    return np.allclose(
+        ours.values, theirs.values, rtol=0, atol=_POSITION_MARGIN, equal_nan=True
+    )
 
 
 def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
@@ -346,7 +360,12 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
             f"Only one input has labels on {', '.join(sorted(map(str, one_sided)))}; "
             "give them to both or to neither"
         )
-    names = _DEGREES & set(first.coords) & set(second.coords)
+    names = {
+        name
+        for name in {*_DEGREES, "station"} & set(first.coords) & set(second.coords)
+        # In a stacked grid they are levels of an index, which align_exact compares.
+        if not isinstance(first.indexes.get(name), pd.MultiIndex)
+    }
     # Latitude or longitude alone is not enough: a whole row of cells can share it.
     located = {*first.lat.dims, *first.lon.dims} if {"lat", "lon"} <= names else set()
     left, right = _find_positions(first, located), _find_positions(second, located)
@@ -357,14 +376,8 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
             "drop those that are not positions"
         )
     for name in sorted(names | left & right):
-        ours, theirs = first[name].variable, second[name].variable
-        if ours.sizes != theirs.sizes or not np.allclose(
-            ours.values,
-            theirs.transpose(*ours.dims).values,
-            rtol=0,
-            atol=_POSITION_MARGIN,
-            equal_nan=True,
-        ):
+        ours = first[name].variable
+        if not _is_same_coordinate(ours, second[name].variable):
             raise ValueError(f"Inputs have different {name!r} coordinates")
         second = second.assign_coords({name: ours})
     return second

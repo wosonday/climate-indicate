@@ -271,7 +271,8 @@ def _select_variables(
         if path not in sources:
             sources[path] = files.enter_context(open_source(path))
         if name not in sources[path].data_vars:
-            raise ValueError(f"{path.name}: missing variable {name!r}")
+            found = ", ".join(map(str, sources[path].data_vars)) or "no variables"
+            raise ValueError(f"{path.name}: missing variable {name!r}; it has {found}")
         if path.is_dir():
             _warn_about_absent_parts(sources[path][name], path)
         da = arrange_days(sources[path][name], f"{path.name}: {key}")
