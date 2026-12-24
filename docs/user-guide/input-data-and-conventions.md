@@ -84,7 +84,7 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `outside` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`, `9999` hoặc đơn vị khai báo sai; mã thiếu thì để ô trống hoặc ghi `NA` |
 | `may be fractions` | Độ ẩm là tỷ số 0–1: khai báo đơn vị `"1"` |
 | `are the two swapped?` | `tasmax` và `tasmin` có thể bị khai báo ngược |
-| `Expected 2 fields in line 5, saw 3` | Dòng đó của tệp CSV có dấu phẩy thập phân hoặc thừa cột |
+| `Expected 2 fields in line 5, saw 3` | Dòng đó của tệp CSV có dấu phẩy thập phân hoặc thừa cột. Nếu là `Expected 1 fields`, tệp ngăn cột bằng dấu khác, như `;`; lưu lại với dấu phẩy |
 | `more than one column` | Tệp CSV có hai cột cùng tên; đổi tên hoặc xóa một cột |
 | `not UTF-8 text` | Lưu lại tệp CSV bằng mã hóa UTF-8 (trong Excel: "CSV UTF-8") |
 | `has no dates` | Trục thời gian của tệp NetCDF chỉ có số thứ tự, không có ngày |

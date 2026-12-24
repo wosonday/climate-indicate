@@ -353,8 +353,8 @@ def test_align_exact_compares_coordinates_of_any_name() -> None:
     with pytest.raises(ValueError, match="different 'nav_lat'"):
         align_exact(first, _create_curvilinear("nav_lat", [20.0, 10.0]))
     # Elevations from two sources may differ on the same cells.
-    rough = _create_curvilinear("lat", [10.0, 20.0])
-    align_exact(rough.assign_coords(elev=("x", [1, 2])), rough.assign_coords(elev=("x", [1, 3])))
+    cells = _create_curvilinear("lat", [10.0, 20.0]).assign_coords(lon=("x", [105.0, 105.0]))
+    align_exact(cells.assign_coords(elev=("x", [1, 2])), cells.assign_coords(elev=("x", [1, 3])))
 
 
 @pytest.mark.parametrize("labels", [None, [0, 1], [1, 2]])
@@ -365,7 +365,24 @@ def test_one_shared_coordinate_does_not_tell_cells_apart(labels: list[int] | Non
         first, second = first.assign_coords(x=labels), second.assign_coords(x=labels)
     with pytest.raises(ValueError, match="cells by lat, lon and lon, nav_lat; "):
         align_exact(first, second)
+    with pytest.raises(ValueError, match="different 'nav_lat'"):
+        align_exact(first.rename(lat="nav_lat"), second)
     align_exact(first, second.drop_vars("nav_lat"))
+
+
+def test_position_of_the_whole_array_does_not_tell_cells_apart() -> None:
+    first = _create_curvilinear("distance", [10.0, 20.0]).assign_coords(lat=16.0, lon=107.0)
+    with pytest.raises(ValueError, match="different 'distance'"):
+        align_exact(first, first.isel(x=[1, 0]))
+    with pytest.raises(ValueError, match="cells by distance and depth; "):
+        align_exact(first, first.isel(x=[1, 0]).rename(distance="depth"))
+    with pytest.raises(ValueError, match="different 'lat'"):
+        align_exact(first, first.assign_coords(lat=17.0))
+
+
+def test_degrees_from_zero_are_labels() -> None:
+    first = _create_curvilinear("elev", [5.0, 6.0]).rename(x="lat").assign_coords(lat=[0.0, 1.0])
+    align_exact(first, first.rename(elev="area"))
 
 
 @pytest.mark.parametrize("name", ["lat", "lon"])

@@ -323,8 +323,9 @@ def _find_positions(da: xr.DataArray) -> set[str]:
     """Name the numeric coordinates of cells that have no labels of their own."""
     cells = {
         dim
-        for dim in da.dims
-        if dim != "time" and (dim not in da.indexes or _is_counter(da.indexes[dim]))
+        for dim in set(da.dims) - {"time"}
+        if dim not in da.indexes
+        or (dim not in _DEGREES and _is_counter(da.indexes[dim]))
     }
     return {
         str(name)
@@ -342,14 +343,16 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
     """
     left, right = _find_positions(first), _find_positions(second)
     names = _DEGREES & set(first.coords) & set(second.coords)
-    # One shared name is not enough: a row of cells can have the same longitude.
-    if len(names) < 2 and left - right and right - left:
-        raise ValueError(
-            f"Cannot compare cells by {', '.join(sorted(left))} and "
-            f"{', '.join(sorted(right))}; give the coordinates the same names or "
-            "drop those that are not positions"
-        )
-    for name in sorted(names or left & right):
+    # Latitude or longitude alone is not enough: a whole row of cells can share it.
+    if not {"lat", "lon"} <= left & right:
+        if left - right and right - left:
+            raise ValueError(
+                f"Cannot compare cells by {', '.join(sorted(left))} and "
+                f"{', '.join(sorted(right))}; give the coordinates the same names or "
+                "drop those that are not positions"
+            )
+        names |= left & right
+    for name in sorted(names):
         ours, theirs = first[name].variable, second[name].variable
         if ours.sizes != theirs.sizes or not np.allclose(
             ours.values,
