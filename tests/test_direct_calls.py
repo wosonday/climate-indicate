@@ -204,3 +204,17 @@ def test_percentage_is_not_a_fraction(value: Any) -> None:
         )
     with pytest.raises(ValueError, match=f"percent must be {message}"):
         ci.calculate_q_exceeded(_create_daily(30, "m3 s-1"), percent=value)
+
+
+def test_result_keeps_the_link_to_its_map_projection() -> None:
+    tasmin = _create_daily(20, "degC", "tasmin")
+    tasmin.attrs.update(grid_mapping="crs", long_name="Daily minimum temperature")
+    projected = tasmin.assign_coords(crs=0)
+    result = ci.calculate_temperature_extreme(projected, name="tnn").tnn
+    assert result.attrs == {"units": "degC", "grid_mapping": "crs"}
+    rain = _create_rain().assign_coords(crs=0).assign_attrs(grid_mapping="crs")
+    result = ci.calculate_spi_drought(rain, 1, (1981, 2010)).spi_drought_lowest
+    assert result.attrs == {"units": "1", "grid_mapping": "crs"}
+    # Without the coordinate the attribute would name nothing.
+    result = ci.calculate_temperature_extreme(tasmin, name="tnn").tnn
+    assert result.attrs == {"units": "degC"}

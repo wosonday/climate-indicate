@@ -78,7 +78,7 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 |---|---|
 | `Unknown variable` | Tên biến phải là một trong bảng trên, như `pr`, không phải tên cột |
 | `expected (column, units)` | Ghi cả tên cột và đơn vị: `pr=("rain", "mm d-1")` |
-| `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp |
+| `missing column`, `missing variable` | Tên cột hoặc tên biến không có trong tệp. Với NetCDF, thông báo liệt kê các biến có trong tệp |
 | `Missing ... units` hoặc `Invalid ... units` | Khai báo đơn vị, như `pr=("pr", "mm d-1")`, hoặc sửa đơn vị viết sai |
 | `no column for station` | Danh sách trạm có mã không phải là một cột của tệp |
 | `outside` | Số liệu có giá trị vô lý, thường là mã thiếu như `-99`, `9999` hoặc đơn vị khai báo sai; mã thiếu thì để ô trống hoặc ghi `NA` |

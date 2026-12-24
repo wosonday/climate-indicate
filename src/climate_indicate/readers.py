@@ -204,7 +204,8 @@ def _open_file(path: Path) -> xr.Dataset:
 def _select_variable(source: xr.Dataset, name: str, path: Path) -> xr.DataArray:
     """Return a variable of a NetCDF file with its days in order and time first."""
     if name not in source.data_vars:
-        raise ValueError(f"{path.name}: missing variable {name!r}")
+        found = ", ".join(map(str, source.data_vars)) or "no variables"
+        raise ValueError(f"{path.name}: missing variable {name!r}; it has {found}")
     da = rename_cell_coordinates(source[name])
     if "time" not in da.dims and "valid_time" in da.dims:  # new ERA5 files
         da = da.drop_vars("time", errors="ignore").rename(valid_time="time")

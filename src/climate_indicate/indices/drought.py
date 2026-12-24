@@ -143,7 +143,7 @@ def _standardize(
             vectorize=True,
             dask="parallelized",
             output_dtypes=[float],
-            keep_attrs=False,
+            keep_attrs=True,
         )
         spi = spi.isel(time=slice(padding, None)).transpose(*fraction.dims)
         coverage = (
@@ -151,7 +151,7 @@ def _standardize(
             if scale == 1
             else valid_days.rolling(time=scale).sum() / days.rolling(time=scale).sum()
         )
-        result[f"{name}_{scale}"] = spi.assign_attrs(units="1")
+        result[f"{name}_{scale}"] = set_units(spi, "1")
         result[f"{name}_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
     return result
 

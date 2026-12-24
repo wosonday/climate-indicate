@@ -1,3 +1,5 @@
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -357,7 +359,34 @@ def test_align_exact_compares_coordinates_of_any_name() -> None:
     align_exact(cells.assign_coords(elev=("x", [1, 2])), cells.assign_coords(elev=("x", [1, 3])))
 
 
-@pytest.mark.parametrize("labels", [None, [0, 1], [1, 2]])
+@pytest.mark.parametrize("codes", [["HUE", "HNI"], [2**53, 2**53 + 1]])
+def test_station_codes_must_be_equal(codes: list[Any]) -> None:
+    first = _create_curvilinear("lat", [16.0, 21.0]).drop_vars("lat")
+    first = first.assign_coords(code=("x", codes))
+    align_exact(first, first.copy())
+    with pytest.raises(ValueError, match="different 'code'"):
+        align_exact(first, first.isel(x=[1, 0]))
+    with pytest.raises(ValueError, match="cells by code and station_id; "):
+        align_exact(first, first.isel(x=[1, 0]).rename(code="station_id"))
+
+
+def test_station_numbers_in_a_row_are_labels() -> None:
+    first = daily([1.0, 2.0]).expand_dims(station=[48820, 48821], axis=1)
+    first = first.assign_coords(elev=("station", [5.0, 6.0]))
+    align_exact(first, first.rename(elev="height"))
+    counted = first.assign_coords(station=[1, 2])
+    with pytest.raises(ValueError, match="cells by elev and height; "):
+        align_exact(counted, counted.rename(elev="height"))
+
+
+def test_chosen_stations_must_be_the_same() -> None:
+    table = daily([1.0, 2.0]).expand_dims(station=["A", "B"], axis=1)
+    align_exact(table.sel(station="A"), table.sel(station="A"))
+    with pytest.raises(ValueError, match="different 'station'"):
+        align_exact(table.sel(station="A"), table.sel(station="B"))
+
+
+@pytest.mark.parametrize("labels", [None, [0, 1], [1, 2], [57, 58]])
 def test_one_shared_coordinate_does_not_tell_cells_apart(labels: list[int] | None) -> None:
     first = _create_curvilinear("lat", [10.0, 20.0]).assign_coords(lon=("x", [105.0, 105.0]))
     second = first.rename(lat="nav_lat").isel(x=[1, 0])
@@ -412,6 +441,12 @@ def test_align_exact_tolerates_only_rounding(name: str) -> None:
     xr.testing.assert_identical(first[name], second[name])
     with pytest.raises(ValueError, match=f"different '{name}'"):
         align_exact(first, _create_curvilinear(name, [0, 108.3005, 359.9]))
+
+
+def test_another_order_of_an_axis_is_not_rounding() -> None:
+    first = daily([1.0, 2.0]).expand_dims(lat=[16.0, 16.00005], axis=1)
+    with pytest.raises(ValueError, match="different 'lat'"):
+        align_exact(first, first.isel(lat=[1, 0]))
 
 
 @pytest.mark.parametrize("name", ["lat", "lon", "latitude", "longitude"])
