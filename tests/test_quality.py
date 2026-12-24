@@ -454,7 +454,7 @@ def test_names_with_empty_cells_are_compared() -> None:
     first = first.assign_coords(label=("x", names))
     align_exact(first, first.copy())
     with pytest.raises(ValueError, match="different 'label'"):
-        align_exact(first, first.isel(x=[1, 0]))
+        align_exact(first, first.assign_coords(label=("x", names[::-1])))
 
 
 @pytest.mark.parametrize("name", ["lat", "lon"])
