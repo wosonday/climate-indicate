@@ -165,6 +165,12 @@ def test_unit_and_axis_errors_name_the_function_that_helps() -> None:
         ci.calculate_hurs_mean(_create_daily(0.8, "1"))
     with pytest.raises(ValueError, match="'mm d-1', got 'mm'; standardize_precipitation"):
         ci.calculate_prcptot(_create_daily(3, "mm"))
+    # standardize_temperature would reject a Heat Index above 60 degC.
+    warm, hurs = _create_daily(30, "degC"), _create_daily(80, "%")
+    with pytest.raises(ValueError, match="'degC', got 'K'; standardize_hourly_summary"):
+        ci.calculate_heat_index(
+            warm, hurs, heat_index_hourly=_create_daily(335, "K")
+        ).compute()
     gap = _create_daily(30, "degC").drop_sel(time="2001-05-05")
     with pytest.raises(ValueError, match="daily time axis; standardize_daily_time"):
         ci.calculate_hot_days(gap)

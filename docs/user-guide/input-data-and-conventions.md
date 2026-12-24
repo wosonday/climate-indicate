@@ -88,6 +88,7 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `not UTF-8 text` | Lưu lại tệp CSV bằng mã hóa UTF-8 (trong Excel: "CSV UTF-8") |
 | `has no dates` | Trục thời gian của tệp NetCDF chỉ có số thứ tự, không có ngày |
 | `Cannot compare cells` | Hai tệp đặt tên tọa độ khác nhau, như `lat` và `nav_lat`; đổi cho giống nhau |
+| `cannot be read as NetCDF` | Tệp bị hỏng, tải dở dang, hoặc là loại tệp khác |
 | `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |
 
 ## Độ ẩm từ ERA5-Land

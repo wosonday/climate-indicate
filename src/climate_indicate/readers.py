@@ -181,6 +181,13 @@ def _read_station_columns_file(
     )
 
 
+def _open_file(path: Path) -> xr.Dataset:
+    try:  # boundary: parse
+        return xr.open_dataset(path, chunks="auto")
+    except ValueError as error:
+        raise ValueError(f"{path.name}: cannot be read as NetCDF: {error}") from error
+
+
 def _select_variable(source: xr.Dataset, name: str, path: Path) -> xr.DataArray:
     """Return a variable of a NetCDF file with its days in order and time first."""
     if name not in source.data_vars:
@@ -205,7 +212,7 @@ def _open_netcdf(
     result = xr.Dataset()
     for key, (path, name) in variables.items():
         if path not in sources:
-            sources[path] = files.enter_context(xr.open_dataset(path, chunks="auto"))
+            sources[path] = files.enter_context(_open_file(path))
         da = _select_variable(sources[path], name, path)
         _check_daily_steps(f"{path.name}: {key}", da.indexes["time"])
         # Compare observed days before filling gaps, allowing different times of day.

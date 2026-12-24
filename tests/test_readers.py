@@ -571,3 +571,13 @@ def test_empty_station_table_is_named(tmp_path: Path) -> None:
     path.touch()
     with pytest.raises(ValueError, match=r"flow\.csv: no stations"):
         ci.read_station_table(path, "q", "m3 s-1")
+
+
+@pytest.mark.parametrize("name", ["text.nc", "cut.nc"])
+def test_file_that_is_not_netcdf_is_named(tmp_path: Path, name: str) -> None:
+    (tmp_path / "text.nc").write_text("date,rain\n2001-01-01,1\n", encoding="utf-8")
+    _create_grid().to_netcdf(tmp_path / "whole.nc", engine="scipy")
+    content = (tmp_path / "whole.nc").read_bytes()
+    (tmp_path / "cut.nc").write_bytes(content[: len(content) // 2])
+    with pytest.raises(ValueError, match=f"^{name}: cannot be read as NetCDF"):
+        ci.read_netcdf(tmp_path / name, pr="tp")

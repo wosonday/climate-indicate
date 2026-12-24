@@ -338,7 +338,7 @@ def _create_curvilinear(name: str, cells: list[float]) -> xr.DataArray:
 
 def test_align_exact_needs_coordinates_it_can_compare() -> None:
     first = _create_curvilinear("lat", [10.0, 20.0])
-    with pytest.raises(ValueError, match="lat and nav_lat.*same names"):
+    with pytest.raises(ValueError, match="lat and nav_lat.*same names or drop"):
         align_exact(first, _create_curvilinear("nav_lat", [20.0, 10.0]))
     align_exact(first, first.drop_vars("lat"))
     # Labels of the cells are enough, whatever else the arrays carry.

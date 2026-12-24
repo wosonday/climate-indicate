@@ -45,7 +45,6 @@ _CONVERTERS = {
     "degC": "standardize_temperature",
     "%": "standardize_humidity",
     "m3 s-1": "standardize_discharge",
-    "kPa": "standardize_hourly_summary",
 }
 
 
@@ -196,7 +195,7 @@ def validate_hourly_summary(da: xr.DataArray, name: str) -> xr.DataArray:
     """Check units, days and range; lazy input raises when computed."""
     units, low, high = _HOURLY_RULES[name]
     check_daily_axis(da)
-    check_units(da, units)
+    check_units(da, units, "standardize_hourly_summary")
     check_variable(da, name)
     return _validate_range(da, low, high, f"{name} ({units})")
 
@@ -329,7 +328,8 @@ def check_position_names(first: xr.DataArray, second: xr.DataArray) -> None:
     if left and right and not left & right:
         raise ValueError(
             f"Cannot compare cells by {', '.join(sorted(left))} and "
-            f"{', '.join(sorted(right))}; give the coordinates the same names"
+            f"{', '.join(sorted(right))}; give the coordinates the same names or "
+            "drop those that are not positions"
         )
 
 
@@ -445,10 +445,13 @@ def count_missing_days(da: xr.DataArray, freq: str) -> xr.DataArray:
     return missing
 
 
-def check_units(da: xr.DataArray, expected: str) -> None:
+def check_units(
+    da: xr.DataArray, expected: str, converter: str | None = None
+) -> None:
     """Require units already normalized by the reader."""
     units = da.attrs.get("units")
     if units != expected:
+        converter = converter or _CONVERTERS[expected]
         raise ValueError(
-            f"Expected units {expected!r}, got {units!r}; {_CONVERTERS[expected]} converts them"
+            f"Expected units {expected!r}, got {units!r}; {converter} converts them"
         )
