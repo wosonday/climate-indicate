@@ -186,12 +186,18 @@ def _read_station_columns_file(
 
 
 def _open_file(path: Path) -> xr.Dataset:
+    if not path.is_file():
+        raise FileNotFoundError(f"No such file: {path}")
+    with path.open("rb") as file:
+        # Without an engine xarray prefers the netCDF4 library, which reads wrong
+        # values from a cut NetCDF3 file; scipy refuses such a file.
+        engine = "scipy" if file.read(3) == b"CDF" else None
     try:  # boundary: parse
-        return xr.open_dataset(path, chunks="auto")
+        return xr.open_dataset(path, engine=engine, chunks="auto")
     except NotImplementedError:
         # dask cannot split text of any length, which xarray writes in NetCDF3 files.
-        return xr.open_dataset(path, chunks={})
-    except ValueError as error:
+        return xr.open_dataset(path, engine=engine, chunks={})
+    except (LookupError, OSError, ValueError) as error:
         raise ValueError(f"{path.name}: cannot be read as NetCDF: {error}") from error
 
 

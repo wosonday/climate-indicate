@@ -55,7 +55,7 @@ Tham số `stations` là tùy chọn. Khi có, kết quả có thêm tọa độ
 
 ## Lưới: NetCDF
 
-Đọc được cả NetCDF4 và NetCDF3. Mọi biến trong một tệp, hoặc mỗi biến một tệp.
+Đọc được NetCDF4 và NetCDF3, trừ loại NetCDF3 64-bit data (CDF-5). Mọi biến trong một tệp, hoặc mỗi biến một tệp.
 
 - Các biến phải cùng ngày và cùng ô. Kinh độ, vĩ độ lệch nhau đến 0,0001 độ vẫn là cùng ô, vì tệp lưu 32 bit và tệp lưu 64 bit làm tròn khác nhau. Kết quả mang tọa độ của biến khai báo trước.
 - Nếu lưới không có trục tọa độ, hoặc trục chỉ đánh số 0, 1, 2…, mà ghi vị trí từng ô bằng biến phụ, tên các biến phụ đó phải giống nhau giữa các tệp, ví dụ cùng là `lat`, `lon`.
@@ -90,7 +90,7 @@ Chỉ cần ghi đơn vị, như `("tasmin", "K")`, khi tệp không ghi đơn v
 | `has no dates` | Trục thời gian của tệp NetCDF chỉ có số thứ tự, không có ngày |
 | `days or cells differ` | Các biến không cùng ngày hoặc cùng ô; phần sau của thông báo nêu trục bị lệch, như `time` hoặc `lat` |
 | `Cannot compare cells` | Hai tệp đặt tên tọa độ khác nhau, như `lat` và `nav_lat`; đổi cho giống nhau |
-| `cannot be read as NetCDF` | Tệp bị hỏng, tải dở dang, hoặc là loại tệp khác |
+| `cannot be read as NetCDF` | Tệp bị hỏng, tải dở dang, hoặc là loại tệp khác. Tệp CDF-5 thì đổi sang NetCDF4 |
 | `Data must cover the full reference period` | Chuỗi số liệu ngắn hơn thời kỳ tham chiếu |
 
 ## Độ ẩm từ ERA5-Land

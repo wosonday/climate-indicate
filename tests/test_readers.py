@@ -338,12 +338,15 @@ def test_netcdf_two_files_require_same_days_and_cells(
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_netcdf_closes_all_sources(
-    monkeypatch: pytest.MonkeyPatch, failure: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: bool
 ) -> None:
     closed: list[Path] = []
+    first, second = tmp_path / "a.nc", tmp_path / "b.nc"
+    first.touch()
+    second.touch()
 
     def open_source(path: Path, **kwargs: object) -> xr.Dataset:
-        day = "2001-01-02" if failure and path == Path("b.nc") else "2001-01-01"
+        day = "2001-01-02" if failure and path == second else "2001-01-01"
         source = xr.Dataset(
             {"T": ("time", [290.0], {"units": "K"})},
             coords={"time": [np.datetime64(day)]},
@@ -355,8 +358,8 @@ def test_netcdf_closes_all_sources(
     cfg = InputConfig(
         format="netcdf",
         variables={
-            "tasmin": VariableConfig(name="T", path=Path("a.nc")),
-            "tasmax": VariableConfig(name="T", path=Path("b.nc")),
+            "tasmin": VariableConfig(name="T", path=first),
+            "tasmax": VariableConfig(name="T", path=second),
         },
     )
     if failure:
@@ -365,7 +368,7 @@ def test_netcdf_closes_all_sources(
     else:
         with read_dataset(cfg):
             assert not closed
-    assert sorted(closed) == [Path("a.nc"), Path("b.nc")]
+    assert sorted(closed) == [first, second]
 
 
 def test_curvilinear_grids_with_different_names_are_compared(tmp_path: Path) -> None:
@@ -602,11 +605,46 @@ def test_empty_station_table_is_named(tmp_path: Path) -> None:
         ci.read_station_table(path, "q", "m3 s-1")
 
 
-@pytest.mark.parametrize("name", ["text.nc", "cut.nc"])
-def test_file_that_is_not_netcdf_is_named(tmp_path: Path, name: str) -> None:
-    (tmp_path / "text.nc").write_text("date,rain\n2001-01-01,1\n", encoding="utf-8")
-    _create_grid().to_netcdf(tmp_path / "whole.nc", engine="scipy")
-    content = (tmp_path / "whole.nc").read_bytes()
-    (tmp_path / "cut.nc").write_bytes(content[: len(content) // 2])
-    with pytest.raises(ValueError, match=f"^{name}: cannot be read as NetCDF"):
-        ci.read_netcdf(tmp_path / name, pr="tp")
+@pytest.mark.parametrize("engine", ["scipy", "h5netcdf"])
+def test_cut_netcdf_file_is_named(tmp_path: Path, engine: Any) -> None:
+    path = tmp_path / "cut.nc"
+    _create_grid().to_netcdf(path, engine=engine)
+    content = path.read_bytes()
+    for size in (len(content) // 2, 100):  # within the data and within the header
+        path.write_bytes(content[:size])
+        with pytest.raises(ValueError, match=r"^cut\.nc: cannot be read as NetCDF"):
+            ci.read_netcdf(path, pr="tp")
+
+
+@pytest.mark.parametrize("text", ["", "date,rain\n2001-01-01,1\n"])
+def test_file_that_is_not_netcdf_is_named(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "text.nc"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^text\.nc: cannot be read as NetCDF"):
+        ci.read_netcdf(path, pr="tp")
+
+
+def test_missing_netcdf_file_and_folder_are_named(tmp_path: Path) -> None:
+    for path in (tmp_path / "rain.nc", tmp_path):
+        with pytest.raises(FileNotFoundError, match=rf"^No such file: .*{path.name}$"):
+            ci.read_netcdf(path, pr="tp")
+
+
+def test_netcdf3_file_is_always_read_by_scipy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Where the netCDF4 library is installed, xarray would use it: it reads a cut file
+    # without an error, with wrong values.
+    engines: list[object] = []
+    open_dataset = xr.open_dataset
+
+    def _record(path: Path, **options: Any) -> xr.Dataset:
+        engines.append(options.get("engine"))
+        return open_dataset(path, **options)
+
+    monkeypatch.setattr(xr, "open_dataset", _record)
+    path = tmp_path / "rain.nc"
+    grid = _create_grid().assign(expver=("time", ["0001"] * 3))  # opened twice
+    grid.to_netcdf(path, engine="scipy")
+    ci.read_netcdf(path, pr="tp").close()
+    assert engines == ["scipy", "scipy"]
