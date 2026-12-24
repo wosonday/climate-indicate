@@ -90,6 +90,13 @@ def test_parquet_errors_name_the_file(tmp_path: Path, flow: pd.DataFrame) -> Non
     flow.assign(B="dry").to_parquet(path)
     with pytest.raises(ValueError, match=r"^flow\.parquet: B: .*dry"):
         _read_flow(path)
+    for wrong in (flow["B"] > 6, flow.index, flow.index - flow.index[0]):
+        flow.assign(B=wrong).to_parquet(path)
+        with pytest.raises(ValueError, match=r"^flow\.parquet: B: .* not numbers"):
+            _read_flow(path)
+    pd.concat({"rain": flow}, axis="columns").to_parquet(path)
+    with pytest.raises(ValueError, match=r"^flow\.parquet: 2 levels of columns"):
+        _read_flow(path)
 
 
 def _create_grid() -> xr.Dataset:

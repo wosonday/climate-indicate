@@ -46,6 +46,8 @@ def _read_parquet(path: Path) -> pd.DataFrame:
         table = pd.read_parquet(path, engine="pyarrow")
     except ValueError as error:
         raise ValueError(f"{path.name}: cannot be read as Parquet: {error}") from error
+    if table.columns.nlevels > 1:
+        raise ValueError(f"{path.name}: {table.columns.nlevels} levels of columns")
     if "date" not in table.columns and not isinstance(table.index, pd.RangeIndex):
         table = table.reset_index(names="date")
     return table.set_axis(table.columns.astype(str), axis="columns")
@@ -79,8 +81,11 @@ def _select_columns(
 
 
 def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> pd.Series:
+    values = table[column]
+    if values.dtype.kind in "bmM":  # pandas would turn true, dates and durations into numbers
+        raise ValueError(f"{path.name}: {column}: {values.dtype} values, not numbers")
     try:  # boundary: parse
-        return pd.to_numeric(table[column])
+        return pd.to_numeric(values)
     except ValueError as error:
         raise ValueError(f"{path.name}: {column}: {error}") from error
 
