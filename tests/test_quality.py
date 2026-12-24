@@ -433,6 +433,14 @@ def test_labels_in_one_array_only_are_an_error() -> None:
     align_exact(unnamed, unnamed)
 
 
+def test_stacked_grids_of_other_number_types_can_be_equal() -> None:
+    # NumPy sorts equal values of 16-bit integers in another order than decimals.
+    lon = np.arange(102, 110)
+    grid = daily([1.0, 2.0]).expand_dims(lat=[16, 17], lon=lon.astype("int16"), axis=(1, 2))
+    decimals = grid.assign_coords(lon=lon.astype(float))
+    align_exact(*(da.stack(cell=("lat", "lon")) for da in (grid, decimals)))
+
+
 def test_axes_that_are_more_than_a_count_are_labels() -> None:
     first = _create_curvilinear("elev", [5.0, 6.0])
     degrees = first.rename(x="lat").assign_coords(lat=[0.0, 1.0])
