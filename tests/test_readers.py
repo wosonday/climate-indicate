@@ -249,7 +249,7 @@ def test_netcdf_variable_without_time_raises(tmp_path: Path) -> None:
     cfg = InputConfig(
         format="netcdf", path=path, variables={"pr": VariableConfig(name="rain")}
     )
-    with pytest.raises(ValueError, match=r"static\.nc.*rain"):
+    with pytest.raises(ValueError, match=r"static\.nc: pr: no dimension 'time'"):
         read_dataset(cfg)
 
 
@@ -556,7 +556,7 @@ def test_time_without_dates_is_rejected(tmp_path: Path, time: list[int] | None) 
     if time is not None:
         grid = grid.assign_coords(time=time)
     grid.to_netcdf(path, engine="h5netcdf")
-    with pytest.raises(ValueError, match=r"steps\.nc: 'tp' has no dates"):
+    with pytest.raises(ValueError, match=r"steps\.nc: pr: no dates on the time axis"):
         ci.read_netcdf(path, pr="tp")
 
 

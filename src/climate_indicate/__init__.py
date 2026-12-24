@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         calculate_tropical_nights,
         calculate_wsdi,
     )
+    from climate_indicate.preparation import prepare
     from climate_indicate.quality import (
         standardize_daily_time,
         standardize_discharge,
@@ -111,6 +112,7 @@ __all__ = [
     "calculate_vpd",
     "calculate_wsdi",
     "find_suspicious_days",
+    "prepare",
     "read_netcdf",
     "read_station_table",
     "read_stations",
@@ -169,6 +171,7 @@ _MODULES = {
         "calculate_tropical_nights",
         "calculate_wsdi",
     ),
+    "preparation": ("prepare",),
     "quality": (
         "standardize_daily_time",
         "standardize_discharge",

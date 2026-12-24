@@ -138,6 +138,41 @@ def test_read_netcdf_equals_read_dataset(inputs: Path, one_file: bool) -> None:
         path.unlink()
 
 
+def test_readers_replace_codes_of_missing_values(tmp_path: Path) -> None:
+    days = pd.date_range("2001-01-01", periods=4, name="date")
+    rain = pd.DataFrame({"A": [1.0, -99.0, 3.0, -99.9]}, days)
+    rain.to_csv(tmp_path / "table.csv")
+    rain.set_axis(["rain"], axis="columns").to_csv(tmp_path / "A.csv")
+    (tmp_path / "list.csv").write_text("id,name,lat,lon\nA,Hue,16.5,107.6\n")
+    values = (("time", "x"), rain.to_numpy("float32"), {"units": "mm"})
+    grid = xr.Dataset({"tp": values}, {"time": days.to_numpy()})
+    grid.to_netcdf(tmp_path / "grid.nc", engine="h5netcdf")
+
+    codes = [-99, -99.9]
+    source = tmp_path / "table.csv"
+    with ci.read_netcdf(tmp_path / "grid.nc", pr="tp", missing=codes) as grid:
+        results = [
+            ci.read_station_table(source, "pr", "mm", missing=codes).pr,
+            ci.read_stations(tmp_path, tmp_path / "list.csv", pr=("rain", "mm"), missing=codes).pr,
+            grid.pr.load(),
+        ]
+    for result in results:
+        np.testing.assert_array_equal(result.values[:, 0], [1, np.nan, 3, np.nan])
+    with pytest.raises(ValueError, match="outside -0.01 to 3000"):
+        ci.read_station_table(source, "pr", "mm", missing=-99)
+
+
+def test_tables_and_arrays_equal_files(inputs: Path) -> None:
+    table = pd.read_csv(inputs / "flow.csv", index_col="date", parse_dates=True)
+    from_file = ci.read_station_table(inputs / "flow.csv", "q", "l s-1").q
+    xr.testing.assert_identical(ci.prepare(table, "q", "l s-1"), from_file)
+    with (
+        ci.read_netcdf(inputs / "both.nc", tasmax="tx") as grid,
+        xr.open_dataset(inputs / "both.nc", engine="h5netcdf") as source,
+    ):
+        xr.testing.assert_identical(ci.prepare(source.tx, "tasmax"), grid.tasmax.load())
+
+
 def test_wrong_arguments_are_named(inputs: Path) -> None:
     folder, stations = inputs / "stations", inputs / "list.csv"
     with pytest.raises(ValueError, match="Unknown variable 'rain'; choose from pr,"):
