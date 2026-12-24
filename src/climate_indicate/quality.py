@@ -316,10 +316,7 @@ def rename_cell_coordinates(da: xr.DataArray) -> xr.DataArray:
 
 def _is_counter(labels: pd.Index) -> bool:
     """Tell whether labels only number the cells; those of a cut grid start anywhere."""
-    if labels.dtype.kind not in "iuf" or not np.all(np.diff(labels) == 1):
-        return False
-    # Stations can have codes in a row, such as 48820 and 48821.
-    return labels.name != "station" or labels[0] in (0, 1)
+    return labels.dtype.kind in "iuf" and bool(np.all(np.diff(labels) == 1))
 
 
 def _find_positions(da: xr.DataArray, located: set[Hashable]) -> set[str]:

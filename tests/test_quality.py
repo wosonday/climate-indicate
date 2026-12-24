@@ -370,13 +370,13 @@ def test_station_codes_must_be_equal(codes: list[Any]) -> None:
         align_exact(first, first.isel(x=[1, 0]).rename(code="station_id"))
 
 
-def test_station_numbers_in_a_row_are_labels() -> None:
-    first = daily([1.0, 2.0]).expand_dims(station=[48820, 48821], axis=1)
-    first = first.assign_coords(elev=("station", [5.0, 6.0]))
-    align_exact(first, first.rename(elev="height"))
-    counted = first.assign_coords(station=[1, 2])
-    with pytest.raises(ValueError, match="cells by elev and height; "):
-        align_exact(counted, counted.rename(elev="height"))
+def test_station_numbers_in_a_row_can_be_a_count() -> None:
+    first = daily([1.0, 2.0]).expand_dims(station=[57, 58], axis=1)
+    first = first.assign_coords(code=("station", ["HUE", "HNI"]))
+    second = first.isel(station=[1, 0]).assign_coords(station=[57, 58])
+    with pytest.raises(ValueError, match="different 'code'"):
+        align_exact(first, second)
+    align_exact(first, first.drop_vars("code"))
 
 
 def test_chosen_stations_must_be_the_same() -> None:
