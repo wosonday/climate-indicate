@@ -214,6 +214,10 @@ def test_result_keeps_the_link_to_its_map_projection() -> None:
     rain = _create_rain().assign_coords(crs=0).assign_attrs(grid_mapping="crs")
     result = ci.calculate_spi_drought(rain, 1, (1981, 2010)).spi_drought_lowest
     assert result.attrs == {"units": "1", "grid_mapping": "crs"}
-    # Without the coordinate the attribute would name nothing.
+    # Without the coordinate, or as a list, the attribute would name nothing.
+    result = ci.calculate_temperature_extreme(
+        projected.assign_attrs(grid_mapping=["crs"]), name="tnn"
+    ).tnn
+    assert result.attrs == {"units": "degC"}
     result = ci.calculate_temperature_extreme(tasmin, name="tnn").tnn
     assert result.attrs == {"units": "degC"}

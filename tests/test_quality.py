@@ -317,6 +317,11 @@ def test_align_exact_checks_curvilinear_grid() -> None:
         align_exact(first, renamed.assign_coords(latitude=lat[:, ::-1]))
     with pytest.raises(ValueError, match="dimensions"):
         align_exact(first, daily([1.0, 2.0]))
+    # The same name on other dimensions; no position outside the domain of the model.
+    with pytest.raises(ValueError, match="different 'lat'"):
+        align_exact(first, first.assign_coords(lat=lat[0]))
+    outside = first.assign_coords(lat=lat.where(lat < 11))
+    align_exact(outside, outside.copy())
 
 
 def test_fraction_at_one_station_is_found() -> None:
@@ -428,9 +433,20 @@ def test_labels_in_one_array_only_are_an_error() -> None:
     align_exact(unnamed, unnamed)
 
 
-def test_degrees_from_zero_are_labels() -> None:
-    first = _create_curvilinear("elev", [5.0, 6.0]).rename(x="lat").assign_coords(lat=[0.0, 1.0])
-    align_exact(first, first.rename(elev="area"))
+def test_axes_that_are_more_than_a_count_are_labels() -> None:
+    first = _create_curvilinear("elev", [5.0, 6.0])
+    degrees = first.rename(x="lat").assign_coords(lat=[0.0, 1.0])
+    for grid in (degrees, first.assign_coords(x=[0.5, 1.5])):
+        align_exact(grid, grid.rename(elev="area"))
+
+
+def test_names_with_empty_cells_are_compared() -> None:
+    names = pd.array(["Huế", pd.NA], dtype="string")
+    first = _create_curvilinear("lat", [16.0, 21.0]).drop_vars("lat")
+    first = first.assign_coords(label=("x", names))
+    align_exact(first, first.copy())
+    with pytest.raises(ValueError, match="different 'label'"):
+        align_exact(first, first.isel(x=[1, 0]))
 
 
 @pytest.mark.parametrize("name", ["lat", "lon"])
@@ -449,6 +465,18 @@ def test_stacked_grid_is_compared_by_its_index() -> None:
     xr.testing.assert_identical(*align_exact(cells, cells.copy()))
     with pytest.raises(ValueError, match="'lat'"):
         align_exact(cells, cells.isel(cell=[2, 3, 0, 1]))
+    rounded = grid.assign_coords(lon=[107.00001, 108.0]).stack(cell=("lat", "lon"))
+    with pytest.raises(ValueError, match="cannot align .*'lon'"):
+        align_exact(cells, rounded)
+    # The pairs of numbers are the same, but each level holds the other coordinate.
+    square = grid.assign_coords(lat=[10.0, 11.0], lon=[10.0, 11.0])
+    with pytest.raises(ValueError, match="different 'lat'"):
+        align_exact(square.stack(cell=("lat", "lon")), square.stack(cell=("lon", "lat")))
+
+
+def test_cells_that_are_equal_in_32_bits_have_no_order() -> None:
+    first = _create_curvilinear("lat", [16.00000004, 16.0])
+    align_exact(first, first.assign_coords(lat=first.lat.astype("float32")))
 
 
 def test_another_order_of_an_axis_is_not_rounding() -> None:

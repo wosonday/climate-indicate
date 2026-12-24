@@ -35,7 +35,7 @@ def set_units(da: xr.DataArray, units: str) -> xr.DataArray:
     link = {
         key: name
         for key, name in da.attrs.items()
-        if key == "grid_mapping" and name in da.coords
+        if key == "grid_mapping" and str(name) in da.coords
     }
     return da.drop_attrs(deep=False).assign_attrs(link, units=units)
 
