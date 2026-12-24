@@ -32,7 +32,7 @@ TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
 # The record is about 1825 mm in a day; more means wrong units or a missing-value code.
 _RAIN_RANGE = (-0.01, 3000)
-_DEGREES = {"lat", "lon", "latitude", "longitude"}
+DEGREES = {"lat", "lon", "latitude", "longitude"}
 # Degrees, about 10 m; longitudes in float32 have steps of 3e-5.
 _POSITION_MARGIN = 1e-4
 # The largest river, the Amazon, stays below 400 000 m3/s.
@@ -321,7 +321,7 @@ def _find_positions(da: xr.DataArray, located: set[Hashable]) -> set[str]:
         dim
         for dim in set(da.dims) - {"time"} - located
         if dim not in da.indexes
-        or (dim not in _DEGREES and _is_counter(da.indexes[dim]))
+        or (dim not in DEGREES and _is_counter(da.indexes[dim]))
     }
     return {
         str(name)
@@ -362,7 +362,7 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
             f"Only one input has labels on {', '.join(sorted(map(str, one_sided)))}; "
             "give them to both or to neither"
         )
-    names = {*_DEGREES, "station"} & set(first.coords) & set(second.coords)
+    names = {*DEGREES, "station"} & set(first.coords) & set(second.coords)
     # Latitude or longitude alone is not enough: a whole row of cells can share it.
     located = {*first.lat.dims, *first.lon.dims} if {"lat", "lon"} <= names else set()
     left, right = _find_positions(first, located), _find_positions(second, located)

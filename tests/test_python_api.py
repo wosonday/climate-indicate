@@ -147,17 +147,25 @@ def test_readers_replace_codes_of_missing_values(tmp_path: Path) -> None:
     values = (("time", "x"), rain.to_numpy("float32"), {"units": "mm"})
     grid = xr.Dataset({"tp": values}, {"time": days.to_numpy()})
     grid.to_netcdf(tmp_path / "grid.nc", engine="h5netcdf")
+    # Values of 32 bits, rounded in proportion to the large offset.
+    packing = {"scale_factor": np.float32(0.1), "add_offset": np.float32(1500)}
+    packing |= {"dtype": "int16", "_FillValue": -32768}
+    grid.to_netcdf(tmp_path / "packed.nc", engine="h5netcdf", encoding={"tp": packing})
 
     codes = [-99, -99.9]
     source = tmp_path / "table.csv"
-    with ci.read_netcdf(tmp_path / "grid.nc", pr="tp", missing=codes) as grid:
+    with (
+        ci.read_netcdf(tmp_path / "grid.nc", pr="tp", missing=codes) as grid,
+        ci.read_netcdf(tmp_path / "packed.nc", pr="tp", missing=codes) as packed,
+    ):
         results = [
             ci.read_station_table(source, "pr", "mm", missing=codes).pr,
             ci.read_stations(tmp_path, tmp_path / "list.csv", pr=("rain", "mm"), missing=codes).pr,
             grid.pr.load(),
+            packed.pr.load(),
         ]
     for result in results:
-        np.testing.assert_array_equal(result.values[:, 0], [1, np.nan, 3, np.nan])
+        np.testing.assert_allclose(result.values[:, 0], [1, np.nan, 3, np.nan], atol=1e-3)
     with pytest.raises(ValueError, match="outside -0.01 to 3000"):
         ci.read_station_table(source, "pr", "mm", missing=-99)
 

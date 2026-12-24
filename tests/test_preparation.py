@@ -107,6 +107,11 @@ def test_missing_code_matches_packed_and_integer_values() -> None:
     packed = np.array([15, -999, 0], dtype="int16") * np.float32(0.1)
     pr = ci.prepare(packed, "pr", "mm d-1", time=DAYS[:3], missing=-99.9)
     np.testing.assert_allclose(pr.values, [1.5, np.nan, 0], atol=1e-6)
+    attrs = {"scale_factor": np.float32(0.01), "add_offset": np.float32(25.1)}
+    stored = xr.Variable("time", np.array([-2610, -2600], dtype="int16"), attrs)
+    decoded = xr.decode_cf(xr.Dataset({"t": stored}, {"time": ("time", DAYS[:2])})).t
+    tas = ci.prepare(decoded, "tas", "degC", missing=-1)
+    np.testing.assert_allclose(tas.values, [np.nan, -0.9], atol=1e-5)
     whole = np.array([1, -99, 0], dtype="int16")
     pr = ci.prepare(whole, "pr", "mm d-1", time=DAYS[:3], missing=-99)
     np.testing.assert_array_equal(pr.values, [1, np.nan, 0])
@@ -164,14 +169,30 @@ def test_time_zone_and_empty_dates_are_errors() -> None:
 @pytest.mark.parametrize(
     ("days", "message"),
     [
-        (pd.date_range("2001-01-01", periods=5, freq="h"), "expected daily data"),
-        (pd.date_range("2001-01-01", periods=5, freq="MS"), "expected daily data"),
-        (pd.DatetimeIndex([*DAYS[:4], DAYS[0]]), "duplicate day 2001-01-01"),
+        (pd.date_range("2001-01-01", periods=5, freq="h"), ", got more than one value on 2001-01-01"),
+        (pd.DatetimeIndex([*DAYS[:4], DAYS[1]]), ", got more than one value on 2001-01-02"),
+        (pd.date_range("2001-01-01", periods=5, freq="MS"), "$"),
     ],
 )
 def test_values_must_be_daily(days: pd.DatetimeIndex, message: str) -> None:
-    with pytest.raises(ValueError, match=f"pr: {message}"):
+    with pytest.raises(ValueError, match=f"^pr: expected daily data{message}"):
         ci.prepare(_create_table(days), "pr", "mm d-1")
+
+
+def test_hour_of_the_day_can_change() -> None:
+    # Midnight in a place with summer time, written in UTC: one step has 23 hours.
+    midnight = pd.date_range("2001-03-23", periods=5, tz="Europe/Paris")
+    table = _create_table(midnight.tz_convert("UTC").tz_localize(None))
+    pr = ci.prepare(table, "pr", "mm d-1")
+    assert pr.sizes["time"] == 5
+    np.testing.assert_array_equal(pr.sel(station="HUE").values, RAIN)
+
+
+@pytest.mark.parametrize("dtype", ["timestamp[us][pyarrow]", "date32[pyarrow]"])
+def test_dates_of_pyarrow_are_dates(dtype: Any) -> None:
+    table = _create_table(DAYS.to_series().astype(dtype).array)
+    expected = ci.prepare(_create_table(), "pr", "mm d-1")
+    xr.testing.assert_identical(ci.prepare(table, "pr", "mm d-1"), expected)
 
 
 def test_columns_must_be_stations_with_numbers() -> None:

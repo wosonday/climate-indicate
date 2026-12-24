@@ -30,8 +30,9 @@ def _read_flow(path: Path, **options: Any) -> xr.DataArray:
         lambda days: days.date,
         lambda days: days.strftime("%Y-%m-%d"),
         lambda days: days.strftime("%Y%m%d").astype(int),
+        lambda days: days.to_series().astype("timestamp[us][pyarrow]").array,
     ],
-    ids=["index", "datetime", "noon", "date", "text", "integer"],
+    ids=["index", "datetime", "noon", "date", "text", "integer", "pyarrow"],
 )
 def test_parquet_table_equals_csv(tmp_path: Path, flow: pd.DataFrame, dates: Any) -> None:
     flow.to_csv(tmp_path / "flow.csv")
@@ -44,6 +45,16 @@ def test_parquet_table_equals_csv(tmp_path: Path, flow: pd.DataFrame, dates: Any
     xr.testing.assert_identical(result, _read_flow(tmp_path / "flow.csv"))
     assert result.station.values.tolist() == ["007", "B"]
     assert result.sizes["time"] == 5
+
+
+@pytest.mark.parametrize("dtype", ["float32", "Float64", "double[pyarrow]", "str"])
+def test_columns_of_any_number_type_are_read(
+    tmp_path: Path, flow: pd.DataFrame, dtype: Any
+) -> None:
+    flow.to_csv(tmp_path / "flow.csv")
+    flow.astype(dtype).to_parquet(tmp_path / "flow.parquet")
+    result = _read_flow(tmp_path / "flow.parquet")
+    xr.testing.assert_identical(result, _read_flow(tmp_path / "flow.csv"))
 
 
 def test_station_files_are_csv_or_parquet(tmp_path: Path, flow: pd.DataFrame) -> None:
@@ -76,6 +87,30 @@ def test_station_numbers_become_text(tmp_path: Path, flow: pd.DataFrame) -> None
     q = _read_flow(tmp_path / "flow.parquet", stations=tmp_path / "list.parquet")
     assert q.station.values.tolist() == ["48821"]
     assert q.lon.values.tolist() == [107]
+    pd.concat([stations, stations.assign(id=None)]).to_parquet(tmp_path / "list.parquet")
+    with pytest.raises(ValueError, match=r"^list\.parquet: missing or duplicate station ID"):
+        _read_flow(tmp_path / "flow.parquet", stations=tmp_path / "list.parquet")
+
+
+def test_empty_cells_of_a_parquet_list_read_as_in_csv(tmp_path: Path, flow: pd.DataFrame) -> None:
+    flow.to_parquet(tmp_path / "flow.parquet")
+    stations = pd.DataFrame(
+        {
+            "id": ["007", "B"],
+            "name": ["Hue", None],
+            "lat": pd.array([16, 13], dtype="Int64"),
+            "lon": [107.5, 109],
+            "elev": pd.array([None, 5], dtype="Int64"),
+        }
+    )
+    results = []
+    for kind in ("csv", "parquet"):
+        path = tmp_path / f"list.{kind}"
+        getattr(stations, f"to_{kind}")(path, index=False)
+        results.append(_read_flow(tmp_path / "flow.parquet", stations=path))
+    xr.testing.assert_identical(*results)
+    assert results[1]["name"].values.tolist() == ["Hue", ""]
+    assert {results[1][name].dtype for name in ("lat", "lon", "elev")} == {np.dtype(float)}
 
 
 def test_parquet_errors_name_the_file(tmp_path: Path, flow: pd.DataFrame) -> None:
@@ -95,12 +130,13 @@ def test_parquet_errors_name_the_file(tmp_path: Path, flow: pd.DataFrame) -> Non
             _read_flow(path)
     hours = pd.date_range("2001-01-01", periods=4, freq="h")
     flow.set_axis(hours).to_parquet(path)
-    with pytest.raises(ValueError, match=r"^flow\.parquet: expected daily data"):
+    with pytest.raises(ValueError, match=r"^flow\.parquet: .* more than one value on 2001-01-01"):
         _read_flow(path)
     flow.assign(B="dry").to_parquet(path)
     with pytest.raises(ValueError, match=r"^flow\.parquet: B: .*dry"):
         _read_flow(path)
-    for wrong in (flow["B"] > 6, flow.index, flow.index - flow.index[0]):
+    flags = np.array([True, None, False, True], dtype=object)
+    for wrong in (flow["B"] > 6, flags, flow.index, flow.index - flow.index[0]):
         flow.assign(B=wrong).to_parquet(path)
         with pytest.raises(ValueError, match=r"^flow\.parquet: B: .* not numbers"):
             _read_flow(path)
@@ -126,9 +162,9 @@ def _write_store(folder: Path, version: Any, encoding: dict[str, Any]) -> Path:
     return folder / "rain.zarr"
 
 
-def _get_parts(store: Path) -> list[Path]:
-    """Return the files with values of tp, without those that describe it."""
-    files = (path for path in (store / "tp").rglob("*") if path.is_file())
+def _get_parts(store: Path, name: str = "tp") -> list[Path]:
+    """Return the files with values of an array, without those that describe it."""
+    files = (path for path in (store / name).rglob("*") if path.is_file())
     return sorted(path for path in files if path.name[0].isdigit())
 
 
@@ -196,6 +232,73 @@ def test_absent_parts_that_read_as_a_number_give_a_warning(
     with pytest.warns(UserWarning, match=message) as warnings:
         ci.read_zarr(store, pr="tp")
     assert [warning.filename for warning in warnings] == [__file__]
+
+
+@pytest.mark.filterwarnings("error")
+def test_parts_of_a_sharded_store_are_counted(tmp_path: Path) -> None:
+    grid = _create_grid().round().astype("int16")
+    encoding = {"chunks": (8, 2, 3), "shards": (24, 2, 3)}
+    store = tmp_path / "rain.zarr"
+    grid.to_zarr(store, zarr_format=3, consolidated=False, encoding={"tp": encoding})
+    ci.read_zarr(store, pr="tp")  # the last of 3 shards is not full
+    _get_parts(store)[0].unlink()
+    with pytest.warns(UserWarning, match="1 of 3 parts of 'tp' are absent and read as 0;"):
+        ci.read_zarr(store, pr="tp")
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("version", [2, 3])
+def test_absent_part_that_reads_as_a_code_is_missing(tmp_path: Path, version: Any) -> None:
+    encoding = {"dtype": "int16", "chunks": (20, 2, 3), "missing_value": 0}
+    store = tmp_path / "rain.zarr"
+    _create_grid().round().clip(1).to_zarr(
+        store, zarr_format=version, consolidated=False, encoding={"tp": encoding}
+    )
+    _get_parts(store)[1].unlink()
+    pr = ci.read_zarr(store, pr="tp").pr
+    assert pr.isnull().all(("lat", "lon")).sum() == 20
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize(
+    ("days", "stored"),
+    [
+        ([0, 1, 2, 6, 7], 4),  # the first day is 0, and Zarr leaves out such a part
+        ([1, 2, 3], 3),
+        ([0], 0),
+    ],
+)
+def test_absent_day_is_an_error(
+    tmp_path: Path, version: Any, days: list[int], stored: int
+) -> None:
+    store = tmp_path / "rain.zarr"
+    encoding = {"units": "days since 2001-01-01", "dtype": "int64", "chunks": (1,)}
+    grid = _create_grid().isel(time=days).assign_coords(spatial_ref=0)  # also left out
+    grid.to_zarr(store, zarr_format=version, consolidated=False, encoding={"time": encoding})
+    parts = _get_parts(store, "time")
+    assert len(parts) == stored
+    pr = ci.read_zarr(store, pr="tp").pr.dropna("time")
+    np.testing.assert_array_equal(pr.time, grid.time)
+    for part in parts:
+        content = part.read_bytes()
+        part.unlink()
+        with pytest.raises(ValueError, match=r"^rain\.zarr: . of . parts of 'time' are absent$"):
+            ci.read_zarr(store, pr="tp")
+        part.write_bytes(content)
+
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_absent_positions_are_an_error(tmp_path: Path, version: Any) -> None:
+    grid = _create_grid().isel(lon=0, drop=True).rename(lat="station")
+    places = {"station": ["A", "B"], "latitude": ("station", [16.0, 16.1])}
+    for name in places:
+        store = tmp_path / f"{name}.zarr"
+        grid.assign_coords(places).to_zarr(store, zarr_format=version, consolidated=False)
+        assert ci.read_zarr(store, pr="tp").station.values.tolist() == ["A", "B"]
+        _get_parts(store, name)[0].unlink()
+        with pytest.raises(ValueError, match=f"1 of 1 parts of '{name}' are absent$"):
+            ci.read_zarr(store, pr="tp")
 
 
 def test_zarr_errors_name_the_store(tmp_path: Path) -> None:

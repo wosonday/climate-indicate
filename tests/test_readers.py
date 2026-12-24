@@ -63,6 +63,18 @@ def test_csv_empty_coordinate_raises(csv_config: InputConfig, coords: str) -> No
         read_dataset(csv_config)
 
 
+def test_stations_can_miss_other_days(tmp_path: Path) -> None:
+    for station, days in (("A", (1, 2, 3, 5)), ("B", (1, 2, 3, 7))):
+        rows = "".join(f"2001-01-{day:02d},{day}\n" for day in days)
+        (tmp_path / f"{station}.csv").write_text(f"date,rain\n{rows}", encoding="utf-8")
+    stations = tmp_path / "list.csv"
+    stations.write_text("id,name,lat,lon\nA,a,16,107\nB,b,16,107\n", encoding="utf-8")
+    pr = ci.read_stations(tmp_path, stations, pr=("rain", "mm d-1")).pr
+    nan = np.nan
+    expected = [[1, 2, 3, nan, 5, nan, nan], [1, 2, 3, nan, nan, nan, 7]]
+    np.testing.assert_array_equal(pr.transpose().values, expected)
+
+
 def test_csv_name_and_elevation_can_be_empty(csv_config: InputConfig) -> None:
     assert csv_config.path is not None
     (csv_config.path / "stations.csv").write_text(
@@ -268,7 +280,7 @@ def test_netcdf_variable_without_time_raises(tmp_path: Path) -> None:
 def test_netcdf_duplicate_timestamp_raises(tmp_path: Path) -> None:
     times = np.array(["2001-01-02T12", "2001-01-02T12"], dtype="datetime64[h]")
     cfg = _write_netcdf(tmp_path / "duplicate.nc", times)
-    with pytest.raises(ValueError, match=r"(?i)duplicate day 2001-01-02"):
+    with pytest.raises(ValueError, match="more than one value on 2001-01-02"):
         read_dataset(cfg)
 
 

@@ -1,5 +1,6 @@
 """Read files of stations and grids as daily datasets."""
 
+import math
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
@@ -14,12 +15,21 @@ import xarray as xr
 from climate_indicate.config import InputConfig
 from climate_indicate.preparation import (
     arrange_days,
+    calculate_day_steps,
     check_daily_steps,
     check_variable_names,
     is_text,
     prepare,
 )
-from climate_indicate.quality import check_temperature_order, match_cells
+from climate_indicate.quality import (
+    DATE_INDEXES,
+    DEGREES,
+    check_temperature_order,
+    match_cells,
+)
+
+# Attributes with which xarray turns a stored number into a value.
+_PACKING = ("_FillValue", "missing_value", "scale_factor", "add_offset")
 
 
 def _read_csv(path: Path, empty_message: str) -> pd.DataFrame:
@@ -80,22 +90,29 @@ def _select_columns(
     return table
 
 
-def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> pd.Series:
+def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> np.ndarray:
+    """Return decimals; empty cells and NA are missing values."""
     values = table[column]
-    if values.dtype.kind in "bmM":  # pandas would turn true, dates and durations into numbers
-        raise ValueError(f"{path.name}: {column}: {values.dtype} values, not numbers")
+    kind = pd.api.types.infer_dtype(values)
+    if kind == "string":
+        values = values.mask(values.isin(("", "NA")))
+    elif kind not in ("integer", "floating", "decimal", "empty"):
+        raise ValueError(f"{path.name}: {column}: {kind} values, not numbers")
     try:  # boundary: parse
-        return pd.to_numeric(values)
+        return pd.to_numeric(values).to_numpy(dtype=float)
     except ValueError as error:
         raise ValueError(f"{path.name}: {column}: {error}") from error
 
 
 def _parse_dates(column: pd.Series, path: Path) -> pd.DatetimeIndex:
     """Parse days written as text or numbers, or take the dates of a Parquet file."""
-    if pd.api.types.is_datetime64_dtype(column) and column.notna().all():
-        return pd.DatetimeIndex(column)
-    text = column.astype(str)
     message = f"{path.name}: dates must be YYYY-MM-DD or YYYYMMDD"
+    if column.dtype.kind == "M":
+        dates = pd.DatetimeIndex(column)
+        if dates.tz is not None or dates.hasnans:
+            raise ValueError(message)
+        return dates
+    text = column.astype(str)
     pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8}"
     if not text.str.fullmatch(pattern, na=False).all():
         raise ValueError(message)
@@ -108,20 +125,14 @@ def _parse_dates(column: pd.Series, path: Path) -> pd.DatetimeIndex:
 def _parse_days(
     table: pd.DataFrame, columns: tuple[str, ...], path: Path
 ) -> pd.DataFrame:
-    """Return numeric columns by day; empty cells and NA are missing days."""
+    """Return numeric columns by day."""
     if "date" in columns:
         raise ValueError(f"{path.name}: column 'date' holds the days, not values")
     table = _select_columns(table, path, ("date", *columns), "no days of data")
-    table = table.mask(table.isin(("", "NA")))
     dates = _parse_dates(table["date"], path)
     check_daily_steps(path.name, dates.sort_values())
-    return pd.DataFrame(
-        {
-            column: _read_numeric_column(table, column, path).to_numpy(dtype=float)
-            for column in columns
-        },
-        index=dates.floor("D"),
-    )
+    values = {column: _read_numeric_column(table, column, path) for column in columns}
+    return pd.DataFrame(values, index=dates.floor("D"))
 
 
 def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarray]]]:
@@ -133,16 +144,17 @@ def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarr
         "no stations",
         optional=("elev",),
     )
-    ids = metadata["id"].astype(str)
+    ids = metadata["id"].astype(str).fillna("")
     if (ids == "").any() or ids.duplicated().any():
         raise ValueError(f"{path.name}: missing or duplicate station ID")
-    coordinates = {"name": ("station", metadata["name"].to_numpy())}
+    names = metadata["name"].astype(str).fillna("")
+    coordinates = {"name": ("station", names.to_numpy())}
     for column in ("lat", "lon", "elev"):
         if column in metadata:
             values = _read_numeric_column(metadata, column, path)
-            if column != "elev" and values.isna().any():
+            if column != "elev" and np.isnan(values).any():
                 raise ValueError(f"{path.name}: missing {column}")
-            coordinates[column] = ("station", values.to_numpy())
+            coordinates[column] = ("station", values)
     return ids.to_list(), coordinates
 
 
@@ -181,7 +193,8 @@ def _read_station_folder(
     stations = [
         _parse_days(_read_file(path, "no days of data"), names, path) for path in paths
     ]
-    table = pd.concat(stations, axis=1, sort=False)
+    # Every day, because stations can miss different days.
+    table = pd.concat(stations, axis=1, sort=False).asfreq("D")
     data = {key: table[[name]] for key, name in columns.items()}
     return _build_station_dataset(data, ids, coordinates)
 
@@ -238,24 +251,56 @@ def _open_zarr(path: Path) -> xr.Dataset:
     return _open_lazily(path, "Zarr", engine="zarr", consolidated=False)
 
 
+def _open_parts(store: Path, name: object) -> tuple[Any, int, int]:
+    """Open an array of a store and count its files: the absent ones, and all."""
+    import zarr  # optional; xarray has opened the store with it
+
+    array = zarr.open_array(store / str(name), mode="r")
+    total, stored = array.nchunks, array.nchunks_initialized
+    if array.shards is not None:  # one file holds several chunks
+        sizes = zip(array.shape, array.shards, strict=True)
+        total = math.prod(math.ceil(size / length) for size, length in sizes)
+        stored //= math.prod(array.shards) // math.prod(array.chunks)
+    return array, total - stored, total
+
+
+def _is_first_day_only(days: pd.Index | None) -> bool:
+    """Tell whether all that is absent from an axis can be its first day.
+
+    Writers count the days from it, so it is 0, and leave out a part that is only 0.
+    """
+    if not isinstance(days, DATE_INDEXES):
+        return False
+    steps = calculate_day_steps(days)
+    return bool((steps > 0).all() and (steps[:1] == 1).all())
+
+
+def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
+    """Require every part with days and positions; Zarr reads an absent one as 0."""
+    for name, coordinate in da.coords.items():
+        if name in da.dims or (name in DEGREES and coordinate.ndim):
+            _, absent, total = _open_parts(store, name)
+            if absent and not _is_first_day_only(da.indexes.get(name)):
+                raise ValueError(
+                    f"{store.name}: {absent} of {total} parts of {name!r} are absent"
+                )
+
+
 def _warn_about_absent_parts(da: xr.DataArray, store: Path) -> None:
     """Warn when Zarr gives a number, not NaN, for a part that is not on disk.
 
     This is no error, because writers leave out the parts that hold only that number.
     """
-    import zarr  # optional; xarray has opened the store with it
-
-    array = zarr.open_array(store / str(da.name), mode="r")
-    absent = array.nchunks - array.nchunks_initialized
-    fill = array.fill_value or 0
-    if not absent or np.isnan(fill) or fill == da.encoding.get("_FillValue"):
-        return
-    value = fill * da.encoding.get("scale_factor", 1) + da.encoding.get("add_offset", 0)
-    warnings.warn(
-        f"{store.name}: {absent} of {array.nchunks} parts of {da.name!r} are absent "
-        f"and read as {value:g}; if the store was copied, compare it with the original",
-        skip_file_prefixes=(str(Path(__file__).parent),),
-    )
+    array, absent, total = _open_parts(store, da.name)
+    packing = {key: da.encoding[key] for key in _PACKING if key in da.encoding}
+    stored = xr.Dataset({"fill": ((), array.fill_value or 0, packing)})
+    value = float(xr.decode_cf(stored)["fill"])
+    if absent and not np.isnan(value):
+        warnings.warn(
+            f"{store.name}: {absent} of {total} parts of {da.name!r} are absent and "
+            f"read as {value:g}; if the store was copied, compare it with the original",
+            skip_file_prefixes=(str(Path(__file__).parent),),
+        )
 
 
 def _select_variables(
@@ -273,6 +318,7 @@ def _select_variables(
             found = ", ".join(map(str, sources[path].data_vars)) or "no variables"
             raise ValueError(f"{path.name}: missing variable {name!r}; it has {found}")
         if path.is_dir():
+            _check_axis_parts(sources[path][name], path)
             _warn_about_absent_parts(sources[path][name], path)
         da = arrange_days(sources[path][name], f"{path.name}: {key}")
         # Compare observed days before filling gaps, allowing different times of day.
