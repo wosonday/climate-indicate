@@ -21,10 +21,11 @@ def _create_dataset() -> xr.Dataset:
     rng = np.random.default_rng(1)
     season = 5 * np.sin(2 * np.pi * TIME.day_of_year.to_numpy() / 365)[:, None]
     noise = rng.uniform(-2, 2, (2, TIME.size, 2))
+    units = {"units": "degC"}
     return xr.Dataset(
         {
-            "tasmax": (("time", "station"), 30 + season + noise[0]),
-            "tasmin": (("time", "station"), 20 + season + noise[1]),
+            "tasmax": (("time", "station"), 30 + season + noise[0], units),
+            "tasmin": (("time", "station"), 20 + season + noise[1], units),
         },
         coords={"time": TIME, "station": ["007", "B"]},
     )
@@ -54,6 +55,32 @@ def _write_station_run(folder: Path, dataset: xr.Dataset, **names: str) -> Path:
 
 def test_clean_series_has_no_doubtful_day() -> None:
     assert find_suspicious_days(_create_dataset()).empty
+
+
+def test_other_units_days_and_dimensions_are_rejected() -> None:
+    data = _create_dataset()
+    kelvin = data.assign(tasmin=(data.tasmin + 273.15).assign_attrs(units="K"))
+    with pytest.raises(ValueError, match="units 'degC', got 'K'"):
+        find_suspicious_days(kelvin)
+    with pytest.raises(ValueError, match="continuous daily time axis"):
+        find_suspicious_days(data.drop_sel(time="1995-07-10"))
+    with pytest.raises(ValueError, match="tasmax: .* time and station, got time"):
+        find_suspicious_days(data.isel(station=0))
+    grid = data.rename(station="lat").expand_dims(lon=2)
+    with pytest.raises(ValueError, match="tasmax: .* got lon, time, lat"):
+        find_suspicious_days(grid)
+    with pytest.raises(TypeError, match=r"an xarray\.Dataset, got DataFrame$"):
+        find_suspicious_days(data.isel(station=0).to_dataframe())  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("calendar", ["noleap", "360_day"])
+def test_other_calendars_are_checked(calendar: str) -> None:
+    data = _create_dataset()
+    time = xr.date_range("1991-01-01", periods=3600, calendar=calendar, use_cftime=True)
+    data = data.isel(time=slice(3600)).assign_coords(time=time)
+    data.tasmax[2000, 1] = 5
+    rows = find_suspicious_days(data)
+    assert rows.time.to_list() == [time[2000]]
 
 
 def test_each_rule_names_its_day() -> None:
@@ -161,7 +188,7 @@ def _create_constant(start: str, end: str) -> xr.DataArray:
     time = pd.date_range(start, end)
     values = np.full((time.size, 1), 20.0)
     coords = {"time": time, "station": ["A"]}
-    return xr.DataArray(values, coords, ("time", "station"))
+    return xr.DataArray(values, coords, ("time", "station"), attrs={"units": "degC"})
 
 
 @pytest.mark.parametrize(("valid", "found"), [(29, 0), (30, 1)])

@@ -12,6 +12,7 @@ from xclim.core.units import convert_units_to, pint2cfunits, units2pint
 
 _MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC"
 YEAR_START_FREQS = tuple(f"YS-{month}" for month in _MONTHS.split())
+DATE_INDEXES = (pd.DatetimeIndex, xr.CFTimeIndex)
 
 
 def get_year_start_freq(year_start_month: int) -> str:
@@ -282,7 +283,7 @@ def check_daily_axis(pr: xr.DataArray) -> None:
     check_array(pr)
     dates = pr.indexes.get("time")
     if (
-        not isinstance(dates, (pd.DatetimeIndex, xr.CFTimeIndex))
+        not isinstance(dates, DATE_INDEXES)
         or dates.empty
         or not np.all((dates[1:] - dates[:-1]) == timedelta(days=1))
     ):
@@ -393,6 +394,8 @@ def check_reference_coverage(
 def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
     """Sort by day, reject duplicate dates and fill absent days with NaN."""
     check_array(da)
+    if not isinstance(da.indexes.get("time"), DATE_INDEXES) or not da.sizes["time"]:
+        raise ValueError("Expected a time axis with dates")
     daily = da.assign_coords(time=da.time.dt.floor("D")).sortby("time")
     dates = daily.indexes["time"]
     duplicates = dates.duplicated()

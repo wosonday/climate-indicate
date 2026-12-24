@@ -12,6 +12,7 @@ import xarray as xr
 
 from climate_indicate.config import HOURLY_VARIABLES, InputConfig, VariableName
 from climate_indicate.quality import (
+    DATE_INDEXES,
     check_position_names,
     check_temperature_order,
     rename_cell_coordinates,
@@ -191,7 +192,7 @@ def _select_variable(source: xr.Dataset, name: str, path: Path) -> xr.DataArray:
         raise ValueError(f"{path.name}: {name!r} has no time dimension")
     if not da.sizes["time"]:
         raise ValueError(f"{path.name}: no days of data")
-    if not isinstance(da.indexes.get("time"), (pd.DatetimeIndex, xr.CFTimeIndex)):
+    if not isinstance(da.indexes.get("time"), DATE_INDEXES):
         raise ValueError(f"{path.name}: {name!r} has no dates on its time axis")
     return da.sortby("time").transpose("time", ...)
 

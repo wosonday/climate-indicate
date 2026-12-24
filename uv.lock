@@ -214,30 +214,6 @@ wheels = [
 ]
 
 [[package]]
-name = "climate-indices"
-version = "3.4.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cftime" },
-    { name = "dask" },
-    { name = "h5netcdf" },
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "scipy" },
-    { name = "structlog" },
-    { name = "xarray" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f7/87/e65b8fd1381074ffa8f041163fa1d8932c66cbb70a48facd015b9c3ab71f/climate_indices-3.4.0.tar.gz", hash = "sha256:b33e9ac6caee51754e95eeeb6ee240ebc38b53b38451c129377c2ff1c7e853fd", size = 3493008, upload-time = "2026-12-14T22:49:49.459Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/36/4a/a1b3e3879bfc91b5f5653e1224407f4b5f9cd0460f9a058995a158ccd93d/climate_indices-3.4.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:ce300e26d8adcec5351d7accab76925b535e01e0ada03cdd8137df0d6524edcd", size = 1191147, upload-time = "2026-12-14T22:49:40.397Z" },
-    { url = "https://files.pythonhosted.org/packages/cf/d1/bd2300234c624c906579272d4884dbc07ffb8352d6855c53b7df900ba804/climate_indices-3.4.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:c69efd31a8c6245975010be0e589eaa825fcd19431170fd5171d077c5f95f7a7", size = 1162386, upload-time = "2026-12-14T22:49:42.27Z" },
-    { url = "https://files.pythonhosted.org/packages/6c/dc/3bea24f939ff1b110fc819a659b1ada03349bbcbbc5105685531d523422e/climate_indices-3.4.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:e5cea6f7984a876f6336cf1f8730f9409265cbda1053a519e798ef38571b1b3a", size = 1189227, upload-time = "2026-12-14T22:49:43.562Z" },
-    { url = "https://files.pythonhosted.org/packages/48/ef/2549a1d4a0590947eea446c018372eee54c3997ef2872f94372903bedcbc/climate_indices-3.4.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:1b6c2c9030d4bef49023f0f6870b819cd5c4b2a47a886e838d137dcaf42893b6", size = 1220633, upload-time = "2026-12-14T22:49:44.771Z" },
-    { url = "https://files.pythonhosted.org/packages/5b/96/d905ece420d5a2e7bb79ae2a3ac765f342ef89d251a62e6186a604d7fd9e/climate_indices-3.4.0-cp311-abi3-win_amd64.whl", hash = "sha256:8ae9578da51a59b9aeb084dd187b22b9e09eb6816e1378597fc7ae581db39e56", size = 1129351, upload-time = "2026-12-14T22:49:46.135Z" },
-    { url = "https://files.pythonhosted.org/packages/0c/5f/521bdc3eb52b69ca39aeddf5eeeabc1773dd69c631698dbaccf75d3a1f59/climate_indices-3.4.0-py3-none-any.whl", hash = "sha256:709f41f6c0aab55366803de836c7449fb66c5e699faf69f0ddc5994fa9dfccbe", size = 639691, upload-time = "2026-12-14T22:49:47.705Z" },
-]
-
-[[package]]
 name = "climate-indicate"
 version = "0.1.0"
 source = { editable = "." }
@@ -248,8 +224,10 @@ dependencies = [
     { name = "h5py" },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pint" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "scipy" },
     { name = "xarray" },
     { name = "xclim" },
 ]
@@ -272,8 +250,10 @@ requires-dist = [
     { name = "h5py", specifier = ">=3.11" },
     { name = "numpy", specifier = ">=2.5" },
     { name = "pandas", specifier = ">=2.2" },
+    { name = "pint", specifier = ">=0.24.4" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "scipy", specifier = ">=1.15.3" },
     { name = "xarray", specifier = ">=2026.1.0" },
     { name = "xclim", specifier = ">=1.0.2,<2" },
 ]
@@ -286,6 +266,30 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff" },
     { name = "types-pyyaml" },
+]
+
+[[package]]
+name = "climate-indices"
+version = "3.4.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cftime" },
+    { name = "dask" },
+    { name = "h5netcdf" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scipy" },
+    { name = "structlog" },
+    { name = "xarray" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/87/e65b8fd1381074ffa8f041163fa1d8932c66cbb70a48facd015b9c3ab71f/climate_indices-3.4.0.tar.gz", hash = "sha256:b33e9ac6caee51754e95eeeb6ee240ebc38b53b38451c129377c2ff1c7e853fd", size = 3493008, upload-time = "2026-12-14T22:49:49.459Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/4a/a1b3e3879bfc91b5f5653e1224407f4b5f9cd0460f9a058995a158ccd93d/climate_indices-3.4.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:ce300e26d8adcec5351d7accab76925b535e01e0ada03cdd8137df0d6524edcd", size = 1191147, upload-time = "2026-12-14T22:49:40.397Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/d1/bd2300234c624c906579272d4884dbc07ffb8352d6855c53b7df900ba804/climate_indices-3.4.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:c69efd31a8c6245975010be0e589eaa825fcd19431170fd5171d077c5f95f7a7", size = 1162386, upload-time = "2026-12-14T22:49:42.27Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/dc/3bea24f939ff1b110fc819a659b1ada03349bbcbbc5105685531d523422e/climate_indices-3.4.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:e5cea6f7984a876f6336cf1f8730f9409265cbda1053a519e798ef38571b1b3a", size = 1189227, upload-time = "2026-12-14T22:49:43.562Z" },
+    { url = "https://files.pythonhosted.org/packages/48/ef/2549a1d4a0590947eea446c018372eee54c3997ef2872f94372903bedcbc/climate_indices-3.4.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:1b6c2c9030d4bef49023f0f6870b819cd5c4b2a47a886e838d137dcaf42893b6", size = 1220633, upload-time = "2026-12-14T22:49:44.771Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/96/d905ece420d5a2e7bb79ae2a3ac765f342ef89d251a62e6186a604d7fd9e/climate_indices-3.4.0-cp311-abi3-win_amd64.whl", hash = "sha256:8ae9578da51a59b9aeb084dd187b22b9e09eb6816e1378597fc7ae581db39e56", size = 1129351, upload-time = "2026-12-14T22:49:46.135Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/5f/521bdc3eb52b69ca39aeddf5eeeabc1773dd69c631698dbaccf75d3a1f59/climate_indices-3.4.0-py3-none-any.whl", hash = "sha256:709f41f6c0aab55366803de836c7449fb66c5e699faf69f0ddc5994fa9dfccbe", size = 639691, upload-time = "2026-12-14T22:49:47.705Z" },
 ]
 
 [[package]]

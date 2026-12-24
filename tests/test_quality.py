@@ -364,3 +364,12 @@ def test_align_exact_tolerates_only_rounding(name: str) -> None:
     align_exact(first, _create_curvilinear(name, single.tolist()))
     with pytest.raises(ValueError, match=f"different '{name}'"):
         align_exact(first, _create_curvilinear(name, [0, 108.3005, 359.9]))
+
+
+@pytest.mark.parametrize("time", [None, [0, 1], []])
+def test_filling_days_needs_dates(time: list[int] | None) -> None:
+    da = daily([1.0, 2.0]).drop_vars("time")
+    if time is not None:
+        da = da.isel(time=slice(len(time))).assign_coords(time=time)
+    with pytest.raises(ValueError, match="time axis with dates"):
+        standardize_daily_time(da)

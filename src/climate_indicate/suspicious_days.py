@@ -7,7 +7,11 @@ import pandas as pd
 import xarray as xr
 
 from climate_indicate.config import load_config
-from climate_indicate.quality import TEMPERATURE_MARGIN
+from climate_indicate.quality import (
+    TEMPERATURE_MARGIN,
+    check_daily_axis,
+    check_units,
+)
 from climate_indicate.readers import read_dataset
 
 _TEMPERATURES = ("tasmax", "tasmin", "tas")
@@ -52,9 +56,19 @@ def find_suspicious_days(dataset: xr.Dataset) -> pd.DataFrame:
     reason names the rules that flagged the day. <variable>_normal is the median of
     the 15 days around that date in all years. Nothing is removed or corrected.
     """
+    if not isinstance(dataset, xr.Dataset):
+        raise TypeError(f"Expected an xarray.Dataset, got {type(dataset).__name__}")
     names = [name for name in _TEMPERATURES if name in dataset]
     if not names:
         raise ValueError("Checking days needs tasmax, tasmin or tas")
+    for name in names:
+        check_daily_axis(dataset[name])
+        check_units(dataset[name], "degC")
+        if set(dataset[name].dims) != {"time", "station"}:
+            raise ValueError(
+                f"{name}: expected dimensions time and station, got "
+                f"{', '.join(map(str, dataset[name].dims))}"
+            )
     table = xr.Dataset({name: dataset[name].reset_coords(drop=True) for name in names})
     table = table.transpose("time", "station").load()
     rules: dict[str, xr.DataArray] = {}
