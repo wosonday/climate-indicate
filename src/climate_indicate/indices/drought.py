@@ -22,6 +22,7 @@ from climate_indicate.quality import (
     validate_rain_values,
 )
 
+MIN_VARIATION = 1e-6  # of the highest total; below it a gamma fit is rounding error
 # Column and highest index value of drought, severe and extreme months (McKee, 1993).
 DROUGHT_LEVELS = {"months": -1.0, "severe_months": -1.5, "extreme_months": -2.0}
 
@@ -49,11 +50,16 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
     per calendar month, NaN where the accumulation is incomplete.
     Column 0 is January and column 11 is December. A month that is dry in over half
     of its valid years would get a positive index, which means wet, when it is dry.
+    A month whose wet years are all alike has no distribution to compare with.
     """
     is_valid = np.isfinite(reference_totals)
     too_few_years = is_valid.mean(axis=0) < MIN_REFERENCE_SHARE
     mostly_dry = 2 * (reference_totals == 0).sum(axis=0) > is_valid.sum(axis=0)
-    return too_few_years | mostly_dry
+    is_wet = is_valid & (reference_totals > 0)
+    highest = np.where(is_wet, reference_totals, -np.inf).max(axis=0)
+    lowest = np.where(is_wet, reference_totals, np.inf).min(axis=0)
+    never_varies = highest - lowest <= MIN_VARIATION * highest
+    return too_few_years | mostly_dry | never_varies
 
 
 def _standardize_series(

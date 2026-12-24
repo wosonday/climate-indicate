@@ -1,5 +1,6 @@
 """Values with a given annual exceedance probability (AEP), from yearly extremes."""
 
+import re
 from collections.abc import Sequence
 from math import log
 
@@ -13,6 +14,7 @@ from climate_indicate.quality import check_array
 
 MIN_YEARS = 20
 _GUMBEL_LIMIT = 1e-6
+_YEARLY_MINIMA = re.compile(r"tnn|txn|q_min|q\d+min")
 
 
 def calculate_l_moments(values: np.ndarray) -> tuple[float, float, float]:
@@ -61,16 +63,19 @@ def calculate_aep(
     percent: Sequence[float],
     period: tuple[int, int] | None = None,
     *,
-    is_lowest: bool = False,
+    is_lowest: bool | None = None,
 ) -> xr.Dataset:
     """Compute the yearly extreme with each annual probability in percent.
 
     A 5% AEP is exceeded on average once in 20 years. With is_lowest the probability
-    is that of a year at or below the value. The GEV is fitted by L-moments to the
-    years in period, named by the year they start in, or to all years. Fewer than 20
-    valid years give NaN.
+    is that of a year at or below the value. By default the name of yearly decides:
+    tnn, txn, q_min, q7min and the like are lowest values, all others highest. The GEV
+    is fitted by L-moments to the years in period, named by the year they start in, or
+    to all years. Fewer than 20 valid years give NaN.
     """
     check_array(yearly)
+    if not all(0 < value < 100 for value in percent):
+        raise ValueError(f"percent must lie between 0 and 100, got {list(percent)}")
     units = yearly.attrs.get("units")
     if units not in ("degC", "mm", "m3 s-1"):
         raise ValueError(f"AEP needs units degC, mm or m3 s-1, got {units!r}")
@@ -82,7 +87,10 @@ def calculate_aep(
         if start > end or start < years.min() or end > years.max():
             raise ValueError(f"Data must cover the AEP period {start}-{end}")
         yearly = yearly.sel(time=(years >= start) & (years <= end))
-    yearly = gather_time(yearly)
+    name = str(yearly.name or "yearly")
+    if is_lowest is None:
+        is_lowest = _YEARLY_MINIMA.fullmatch(name) is not None
+    yearly = gather_time(yearly.where(np.isfinite(yearly)))
     levels = xr.apply_ufunc(
         _calculate_levels,
         yearly,
@@ -100,7 +108,6 @@ def calculate_aep(
     levels = levels.assign_coords(aep=("aep", list(percent), {"units": "%"}))
     levels = levels.transpose(*order).assign_attrs(units=units)
     count = yearly.notnull().sum("time").broadcast_like(levels).transpose(*order)
-    name = f"aep_{yearly.name}"
     return xr.Dataset(
-        {name: levels, f"{name}_years": count.assign_attrs(units="years")}
+        {f"aep_{name}": levels, f"aep_{name}_years": count.assign_attrs(units="years")}
     )

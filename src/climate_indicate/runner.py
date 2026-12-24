@@ -132,8 +132,6 @@ _INDICES: dict[str, Callable[..., xr.Dataset]] = {
 }
 # Monthly results and the curve of the whole record do not depend on the year start.
 _WITHOUT_YEARS = {"hurs_mean", "vpd", "spi", "sri", "flow_duration"}
-# Yearly extremes whose probability is that of a low value.
-_LOWEST_EXTREMES = {"aep_tnn", "aep_q7min", "aep_q30min"}
 
 
 def _ensure_output_available(output_dir: Path) -> None:
@@ -194,8 +192,7 @@ def _compute_aep(
 ) -> xr.Dataset:
     name = index.id.removeprefix("aep_")
     yearly = _INDICES[name](*inputs, year_start_month=month)[name]
-    is_lowest = index.id in _LOWEST_EXTREMES
-    return calculate_aep(yearly, index.percent, index.period, is_lowest=is_lowest)
+    return calculate_aep(yearly, index.percent, index.period)
 
 
 def _collect_versions() -> dict[str, str]:

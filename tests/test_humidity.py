@@ -377,3 +377,52 @@ def test_hourly_heat_index_missing_day_limit(missing: int, kept: bool) -> None:
     out = calculate_heat_index(tas, hurs, heat_index_hourly=heat)
     assert out.heat_index_hourly_days.notnull().item() is kept
     assert out.heat_index_days.notnull().item()
+
+
+FRACTIONS = "never exceed 1.5% and may be fractions"
+HUMIDITY_CHUNKS = [None, {"time": 7}, {"time": -1, "station": 1}, {"time": 1, "station": 2}]
+
+
+def _create_stations(name: str, units: str, **values: float) -> xr.DataArray:
+    time = xr.date_range("2001-01-01", "2001-12-31", freq="D")
+    series = [_constant_array(value, time, name, units) for value in values.values()]
+    return xr.concat(series, dim="station").assign_coords(station=list(values))
+
+
+@pytest.mark.parametrize("chunks", HUMIDITY_CHUNKS)
+def test_fraction_labelled_as_percent_is_found(chunks: dict[str, int] | None) -> None:
+    tas = _create_stations("tas", "degC", A=25, B=25)
+    hurs = _create_stations("hurs", "%", A=80, B=0.8)
+    hurs[:, ::5] = np.nan
+    if chunks is not None:
+        hurs = hurs.chunk(chunks)
+    with pytest.raises(ValueError, match=FRACTIONS):
+        calculate_hurs_mean(hurs).compute()
+    with pytest.raises(ValueError, match=FRACTIONS):
+        calculate_vpd(tas, hurs).compute()
+    with pytest.raises(ValueError, match=FRACTIONS):
+        calculate_heat_index(tas.chunk(time=100), hurs).compute()
+
+
+@pytest.mark.parametrize("chunks", HUMIDITY_CHUNKS)
+def test_very_dry_days_and_empty_stations_are_accepted(
+    chunks: dict[str, int] | None,
+) -> None:
+    hurs = _create_stations("hurs", "%", A=1, B=np.nan)
+    hurs[0, 200:] = 40
+    result = calculate_hurs_mean(hurs if chunks is None else hurs.chunk(chunks)).compute()
+    assert result.hurs_mean[0, 0] == 1
+    assert result.hurs_mean[1].isnull().all()
+
+
+@pytest.mark.parametrize(
+    ("warm", "humid"), [(36.9, 40.0), (33.3, 70.1), (31.7, 88.3), (35.1, 55.5)]
+)
+def test_heat_index_at_the_threshold_counts_in_float32(warm: float, humid: float) -> None:
+    time = xr.date_range("2001-01-01", "2001-12-31", freq="D")
+    tas = _constant_array(warm, time, "tas", "degC")
+    hurs = _constant_array(humid, time, "hurs", "%")
+    limit = calculate_heat_index(tas, hurs).heat_index_max.item()
+    single = calculate_heat_index(tas.astype("float32"), hurs.astype("float32"), limit)
+    assert single.heat_index_days.item() == 365
+    assert calculate_heat_index(tas, hurs, limit + 1e-3).heat_index_days.item() == 0

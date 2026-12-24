@@ -3,14 +3,16 @@
 import xarray as xr
 from xclim import compute
 
-from climate_indicate.indices.common import MAX_MISSING_DAYS_PER_YEAR
+from climate_indicate.indices.common import MAX_MISSING_DAYS_PER_YEAR, check_threshold
 from climate_indicate.quality import (
+    TEMPERATURE_MARGIN,
     align_exact,
     check_daily_axis,
     check_units,
     check_variable,
     count_missing_days,
     get_year_start_freq,
+    reject_fractions,
     validate_hourly_summary,
     validate_humidity_values,
     validate_temperature_values,
@@ -34,7 +36,7 @@ def _prepare_temperature_humidity(
 def _count_pair_missing_days(
     tas: xr.DataArray, hurs: xr.DataArray, freq: str
 ) -> xr.DataArray:
-    return count_missing_days(tas.where(hurs.notnull()), freq)
+    return reject_fractions(count_missing_days(tas.where(hurs.notnull()), freq), hurs)
 
 
 def _calculate_monthly_mean(
@@ -53,7 +55,8 @@ def _summarize_heat_index(
 ) -> xr.Dataset:
     valid_year = missing <= MAX_MISSING_DAYS_PER_YEAR
     highest = daily.resample(time=freq).max().where(valid_year)
-    days = (daily >= threshold).resample(time=freq).sum().where(valid_year)
+    is_hot = daily >= threshold - TEMPERATURE_MARGIN
+    days = is_hot.resample(time=freq).sum().where(valid_year)
     return xr.Dataset(
         {
             f"{prefix}_max": highest.assign_attrs(units="degC"),
@@ -68,7 +71,7 @@ def calculate_hurs_mean(hurs: xr.DataArray) -> xr.Dataset:
     check_daily_axis(hurs)
     check_units(hurs, "%")
     hurs = validate_humidity_values(hurs)
-    missing_days = count_missing_days(hurs, "MS")
+    missing_days = reject_fractions(count_missing_days(hurs, "MS"), hurs)
     return xr.Dataset(
         {
             "hurs_mean": _calculate_monthly_mean(hurs, missing_days, "%"),
@@ -114,10 +117,12 @@ def calculate_heat_index(
     The main result uses daily means. heat_index_hourly is an optional daily maximum
     of hourly Heat Index. It adds heat_index_hourly_* and does not change the rest.
     """
+    check_threshold(threshold)
     tas, hurs = _prepare_temperature_humidity(tas, hurs)
     freq = get_year_start_freq(year_start_month)
     missing_days = _count_pair_missing_days(tas, hurs, freq)
-    daily = compute.heat_index(tas, hurs)
+    # The formula subtracts large terms, which costs float32 most of its digits.
+    daily = compute.heat_index(tas.astype(float), hurs.astype(float))
     result = _summarize_heat_index(daily, missing_days, threshold, freq, "heat_index")
     if heat_index_hourly is None:
         return result

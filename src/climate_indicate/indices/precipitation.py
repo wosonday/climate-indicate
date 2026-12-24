@@ -8,6 +8,7 @@ from climate_indicate.indices.common import (
     THRESHOLD_MARGIN,
     build_yearly_result,
     calculate_reference_quantile,
+    check_threshold,
     count_run_length,
     sum_windows,
 )
@@ -64,6 +65,7 @@ def calculate_rain_days(
     pr: xr.DataArray, thresholds: Sequence[float], year_start_month: int = 1
 ) -> xr.Dataset:
     """Count days of each year with rainfall at or above each threshold in mm."""
+    check_threshold(*thresholds)
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     counts = {

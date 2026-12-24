@@ -9,6 +9,7 @@ from xclim.core.calendar import percentile_doy
 
 from climate_indicate.indices.common import (
     build_yearly_result,
+    check_threshold,
     count_run_length,
     find_long_runs,
     gather_time,
@@ -84,6 +85,7 @@ def calculate_hot_days(
     tasmax: xr.DataArray, threshold: float = 35.0, year_start_month: int = 1
 ) -> xr.Dataset:
     """Compute annual count of days with tasmax at or above threshold."""
+    check_threshold(threshold)
     tasmax = _prepare_temperature(tasmax, "tasmax")
     freq = get_year_start_freq(year_start_month)
     days = (tasmax >= threshold - TEMPERATURE_MARGIN).resample(time=freq).sum()
@@ -224,6 +226,7 @@ def calculate_hot_spell(
 
     A run keeps its length across the start of the year; a missing day ends it.
     """
+    check_threshold(threshold)
     tasmax = _prepare_temperature(tasmax, "tasmax")
     freq = get_year_start_freq(year_start_month)
     is_hot = tasmax >= threshold - TEMPERATURE_MARGIN
@@ -237,6 +240,7 @@ def calculate_cold_days(
     tas: xr.DataArray, threshold: float = 15.0, year_start_month: int = 1
 ) -> xr.Dataset:
     """Count days with daily mean temperature at or below threshold, and their longest run."""
+    check_threshold(threshold)
     tas = _prepare_temperature(tas, "tas")
     freq = get_year_start_freq(year_start_month)
     is_cold = tas <= threshold + TEMPERATURE_MARGIN
@@ -253,6 +257,7 @@ def calculate_tropical_nights(
     tasmin: xr.DataArray, threshold: float = 20.0, year_start_month: int = 1
 ) -> xr.Dataset:
     """Count nights with tasmin above threshold (ETCCDI TR uses 20 degC)."""
+    check_threshold(threshold)
     tasmin = _prepare_temperature(tasmin, "tasmin")
     freq = get_year_start_freq(year_start_month)
     nights = (tasmin > threshold + TEMPERATURE_MARGIN).resample(time=freq).sum()

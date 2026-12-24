@@ -1,5 +1,6 @@
 """Steps shared by the yearly indices: spells, reference thresholds and results."""
 
+import numpy as np
 import xarray as xr
 
 from climate_indicate.quality import check_reference_coverage
@@ -7,6 +8,13 @@ from climate_indicate.quality import check_reference_coverage
 MAX_MISSING_DAYS_PER_YEAR = 15  # ETCCDI / RClimDex rule
 MIN_REFERENCE_SHARE = 0.8
 THRESHOLD_MARGIN = 1e-6  # interpolated percentiles have rounding errors
+
+
+def check_threshold(*thresholds: float) -> None:
+    """Reject NaN and infinity, which would count no day at all."""
+    if not np.isfinite(thresholds).all():
+        text = ", ".join(map(str, thresholds))
+        raise ValueError(f"A threshold must be finite, got {text}")
 
 
 def gather_time(da: xr.DataArray) -> xr.DataArray:

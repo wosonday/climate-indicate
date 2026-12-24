@@ -13,6 +13,7 @@ from dask.callbacks import Callback
 from climate_indicate.indices.drought import (
     calculate_monthly_total,
     calculate_spi,
+    calculate_sri,
     find_unreliable_months,
 )
 
@@ -100,7 +101,7 @@ def test_spi_rejects_partial_reference_months(
 
 
 def test_find_unreliable_months() -> None:
-    totals = np.full((30, 12), 50.0)
+    totals = np.random.default_rng(1).gamma(2, 50, (30, 12))
     totals[:6, 0] = np.nan  # 24 of 30 years: kept
     totals[:7, 1] = np.nan  # 23 of 30 years: rejected
     totals[:, 2] = 0  # always dry: rejected
@@ -280,7 +281,7 @@ def test_dask_equals_memory(pr: xr.DataArray) -> None:
 
 
 def test_months_dry_in_over_half_of_the_years_are_unreliable() -> None:
-    totals = np.ones((30, 12))
+    totals = np.random.default_rng(1).gamma(2, 50, (30, 12))
     totals[:15, 0] = 0  # half: a dry month gets an index of 0
     totals[:16, 1] = 0
     totals[:29, 2] = 0
@@ -297,3 +298,25 @@ def test_mostly_dry_month_is_nan_in_every_year() -> None:
     is_january = spi.time.dt.month == 1
     assert spi[is_january].isnull().all()
     assert spi[~is_january].notnull().all()
+
+
+def test_months_that_never_vary_are_unreliable() -> None:
+    totals = np.random.default_rng(8).gamma(2, 50, (30, 12))
+    totals[:, 0] = 60.2
+    totals[:, 1] = 60.2 + 1e-9 * np.arange(30)  # rounding only
+    totals[:10, 2], totals[10:, 2] = 0, 60.2  # every wet year is alike
+    totals[:, 3], totals[4, 3] = 60.2, 60.1  # one year differs
+    totals[:3, 4] = np.nan
+    assert np.flatnonzero(find_unreliable_months(totals)).tolist() == [0, 1, 2]
+
+
+def test_constant_release_has_no_index() -> None:
+    # The gamma fit gave -3.09, extreme drought, to a flow of 7.9 after years of 8.0.
+    q = create_rainfall("standard").sel(time=slice("1981", "2015")).rename("q")
+    month, year = q.time.dt.month, q.time.dt.year
+    is_constant = month.isin([1, 3])
+    q = q.where(~is_constant, 8.0).where(~is_constant | (year != 2012), 7.9)
+    sri = calculate_sri(q.assign_attrs(units="m3 s-1"), [1], REFERENCE).sri_1
+    is_undefined = sri.time.dt.month.isin([1, 3])
+    assert sri[is_undefined].isnull().all()
+    assert sri[~is_undefined].notnull().all()

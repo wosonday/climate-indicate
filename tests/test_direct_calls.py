@@ -168,3 +168,19 @@ def test_unit_and_axis_errors_name_the_function_that_helps() -> None:
     gap = _create_daily(30, "degC").drop_sel(time="2001-05-05")
     with pytest.raises(ValueError, match="daily time axis; standardize_daily_time"):
         ci.calculate_hot_days(gap)
+
+
+@pytest.mark.parametrize("threshold", [np.nan, np.inf])
+def test_threshold_must_be_finite(threshold: float) -> None:
+    warm, hurs = _create_daily(30, "degC"), _create_daily(80, "%")
+    calls: list[Callable[[], xr.Dataset]] = [
+        lambda: ci.calculate_hot_days(warm, threshold),
+        lambda: ci.calculate_hot_spell(warm, threshold),
+        lambda: ci.calculate_cold_days(warm, threshold),
+        lambda: ci.calculate_tropical_nights(warm, threshold),
+        lambda: ci.calculate_heat_index(warm, hurs, threshold),
+        lambda: ci.calculate_rain_days(_create_daily(30, "mm d-1"), [10, threshold]),
+    ]
+    for call in calls:
+        with pytest.raises(ValueError, match=f"must be finite, got .*{threshold}"):
+            call()

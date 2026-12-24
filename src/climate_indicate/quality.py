@@ -160,6 +160,12 @@ def standardize_temperature(
     return temp
 
 
+def _find_fractions(hurs: xr.DataArray) -> xr.DataArray:
+    """Mark each station or cell with humidity that never exceeds 1.5%."""
+    # One by one, because a good series must not hide a bad one.
+    return hurs.notnull().any(dim="time") & ~(hurs > 1.5).any(dim="time")
+
+
 def standardize_humidity(
     da: xr.DataArray, declared_units: str | None = None
 ) -> xr.DataArray:
@@ -168,10 +174,7 @@ def standardize_humidity(
     low, high = _HUMIDITY_RANGE
     errors = {f"hurs outside {low} to {high}%": (hurs < low) | (hurs > high)}
     if is_percent:
-        # Station by station and cell by cell: one good series must not hide a bad one.
-        present = hurs.notnull().any(dim="time")
-        above = (hurs > 1.5).any(dim="time")
-        errors["hurs values never exceed 1.5% and may be fractions"] = present & ~above
+        errors["hurs values never exceed 1.5% and may be fractions"] = _find_fractions(hurs)
     _check_values(hurs, errors)
     return hurs.clip(max=100, keep_attrs=True)
 
@@ -245,6 +248,31 @@ def validate_humidity_values(hurs: xr.DataArray) -> xr.DataArray:
     """Reject humidity outside 0 to 105% and lower 100-105% to 100%."""
     checked = _validate_range(hurs, *_HUMIDITY_RANGE, "relative humidity (%)")
     return checked.clip(max=100, keep_attrs=True)
+
+
+def _raise_for_fractions(values: np.ndarray, is_fraction: np.ndarray) -> np.ndarray:
+    if is_fraction.any():
+        raise ValueError(
+            "hurs values never exceed 1.5% and may be fractions; if so, set their "
+            "units to '1' and use standardize_humidity"
+        )
+    return values
+
+
+def reject_fractions(result: xr.DataArray, hurs: xr.DataArray) -> xr.DataArray:
+    """Return result, and raise when some of hurs looks like a fraction labelled %.
+
+    For lazy input the check runs with the small result. If the daily values had to
+    wait for it, all of them would stay in memory until the last day is read.
+    """
+    return xr.apply_ufunc(
+        _raise_for_fractions,
+        result,
+        _find_fractions(hurs),
+        dask="parallelized",
+        output_dtypes=[result.dtype],
+        keep_attrs=True,
+    )
 
 
 def check_daily_axis(pr: xr.DataArray) -> None:
