@@ -127,13 +127,13 @@ def _parse_days(
 def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarray]]]:
     """Return station IDs and their coordinates."""
     metadata = _select_columns(
-        _read_csv(path, "no stations"),
+        _read_file(path, "no stations"),
         path,
         ("id", "name", "lat", "lon"),
         "no stations",
         optional=("elev",),
     )
-    ids = metadata["id"]
+    ids = metadata["id"].astype(str)
     if (ids == "").any() or ids.duplicated().any():
         raise ValueError(f"{path.name}: missing or duplicate station ID")
     coordinates = {"name": ("station", metadata["name"].to_numpy())}
@@ -349,13 +349,13 @@ def read_stations(
     missing: float | Sequence[float] = (),
     **variables: tuple[str, str],
 ) -> xr.Dataset:
-    """Read a folder with one CSV per station, named <id>.csv.
+    """Read a folder with one file per station, named <id>.csv or <id>.parquet.
 
-    stations is a CSV with columns id, name, lat, lon and optionally elev. Give each
-    variable its column and units: pr=("rain", "mm d-1"). The variables are pr,
-    tasmax, tasmin, tas, hurs, q, vpd_hourly and heat_index_hourly. missing lists
-    codes of missing values, such as -99. Values are converted to the units the index
-    functions need and checked.
+    stations is a file of either kind with columns id, name, lat, lon and optionally
+    elev. Give each variable its column and units: pr=("rain", "mm d-1"). The
+    variables are pr, tasmax, tasmin, tas, hurs, q, vpd_hourly and heat_index_hourly.
+    missing lists codes of missing values, such as -99. Values are converted to the
+    units the index functions need and checked.
     """
     check_variable_names(variables)
     for key, value in variables.items():
@@ -377,9 +377,10 @@ def read_station_table(
     *,
     missing: float | Sequence[float] = (),
 ) -> xr.Dataset:
-    """Read one variable from a CSV with a date column and one column per station.
+    """Read one variable from a CSV or Parquet file with a column per station.
 
-    variable is a name such as "q" and units its units in the file. stations, a CSV
+    The days are in a column date, or in the index of a pandas table saved as Parquet.
+    variable is a name such as "q" and units its units in the file. stations, a list
     as in read_stations, adds coordinates and chooses the stations to read. missing
     lists codes of missing values, such as -99.
     """

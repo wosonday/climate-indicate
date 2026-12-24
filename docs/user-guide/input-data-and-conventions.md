@@ -40,7 +40,7 @@ Mã không khai báo thường làm chương trình dừng vì nằm ngoài gi�
 
 ## Trạm: mỗi trạm một tệp
 
-Mỗi trạm một tệp `<id>.csv` hoặc `<id>.parquet`, có cột `date` và một cột cho mỗi biến. Danh sách trạm là một tệp CSV khác, liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
+Mỗi trạm một tệp `<id>.csv` hoặc `<id>.parquet`, có cột `date` và một cột cho mỗi biến. Danh sách trạm là một tệp khác, cũng CSV hoặc Parquet, liệt kê các trạm cần đọc với các cột `id,name,lat,lon` và tùy chọn `elev`. Mã trạm giữ nguyên dạng chữ, ví dụ `007`.
 
 ```python
 data = ci.read_stations("weather/", "stations.csv", pr=("rain", "mm d-1"))

@@ -60,16 +60,22 @@ def test_station_files_are_csv_or_parquet(tmp_path: Path, flow: pd.DataFrame) ->
     (tmp_path / "B.csv").unlink()
     result = ci.read_stations(tmp_path, stations, q=("flow", "l s-1"))
     xr.testing.assert_identical(result, expected)
-    with pytest.raises(ValueError, match=r"^B\.parquet: "):  # the list is a CSV file
-        ci.read_stations(tmp_path, tmp_path / "B.parquet", q=("flow", "l s-1"))
+    pd.read_csv(stations, dtype={"id": str}).to_parquet(tmp_path / "list.parquet")
+    result = ci.read_stations(tmp_path, tmp_path / "list.parquet", q=("flow", "l s-1"))
+    xr.testing.assert_identical(result, expected)
     (tmp_path / "B.parquet").unlink()
     with pytest.raises(FileNotFoundError, match=r"no B\.csv or B\.parquet"):
         ci.read_stations(tmp_path, stations, q=("flow", "l s-1"))
 
 
-def test_station_numbers_as_column_names_become_text(tmp_path: Path, flow: pd.DataFrame) -> None:
+def test_station_numbers_become_text(tmp_path: Path, flow: pd.DataFrame) -> None:
     flow.set_axis([48820, 48821], axis="columns").to_parquet(tmp_path / "flow.parquet")
     assert _read_flow(tmp_path / "flow.parquet").station.values.tolist() == ["48820", "48821"]
+    stations = pd.DataFrame({"id": [48821], "name": ["Huế"], "lat": [16.4], "lon": [107]})
+    stations.to_parquet(tmp_path / "list.parquet")
+    q = _read_flow(tmp_path / "flow.parquet", stations=tmp_path / "list.parquet")
+    assert q.station.values.tolist() == ["48821"]
+    assert q.lon.values.tolist() == [107]
 
 
 def test_parquet_errors_name_the_file(tmp_path: Path, flow: pd.DataFrame) -> None:
