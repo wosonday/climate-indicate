@@ -136,3 +136,50 @@ def test_dask_gives_the_same_levels() -> None:
     assert not started
     assert lazy.aep_q_max.chunks is not None
     xr.testing.assert_allclose(lazy.compute(), calculate_aep(yearly, [5, 10]))
+
+
+@pytest.mark.parametrize("name", ["tnn", "txn", "q_min", "q7min", "q30min"])
+def test_name_of_a_yearly_minimum_chooses_the_low_tail(name: str) -> None:
+    values = np.random.default_rng(6).gumbel(20, 5, 40)
+    yearly = _create_years(values, "degC").rename(name)
+    expected = calculate_aep(yearly, [5], is_lowest=True)
+    xr.testing.assert_identical(calculate_aep(yearly, [5]), expected)
+    highest = calculate_aep(yearly, [5], is_lowest=False)
+    assert highest[f"aep_{name}"].item() > values.mean() > expected[f"aep_{name}"].item()
+
+
+@pytest.mark.parametrize("name", ["txx", "tnx", "rx1day", "q3max", "tasmin", None])
+def test_other_names_use_the_high_tail(name: str | None) -> None:
+    values = np.random.default_rng(7).gumbel(20, 5, 40)
+    yearly = _create_years(values, "degC").rename(name)
+    expected = calculate_aep(yearly, [5], is_lowest=False)
+    xr.testing.assert_identical(calculate_aep(yearly, [5]), expected)
+
+
+@pytest.mark.parametrize(("name", "expected"), [(None, "aep_yearly"), (0, "aep_0")])
+def test_result_of_unnamed_years_has_a_clear_name(name: int | None, expected: str) -> None:
+    result = calculate_aep(_create_years(np.arange(30.0)).rename(name), [5])
+    assert list(result.data_vars) == [expected, f"{expected}_years"]
+
+
+@pytest.mark.parametrize("time", [None, range(1981, 2011)])
+def test_years_without_dates_are_rejected(time: range | None) -> None:
+    yearly = _create_years(np.arange(30.0)).drop_vars("time")
+    if time is not None:
+        yearly = yearly.assign_coords(time=list(time))
+    with pytest.raises(ValueError, match="time axis with dates"):
+        calculate_aep(yearly, [5])
+
+
+@pytest.mark.parametrize("percent", [0, 100, 150, -5, np.nan])
+def test_percent_must_be_a_probability(percent: float) -> None:
+    with pytest.raises(ValueError, match="percent must lie between 0 and 100"):
+        calculate_aep(_create_years(np.arange(30.0)), [5, percent])
+
+
+def test_infinite_year_is_not_a_valid_year() -> None:
+    values = np.arange(20.0)
+    values[3] = np.inf
+    result = calculate_aep(_create_years(values), [5])
+    assert result.aep_q_max.isnull().all()
+    assert result.aep_q_max_years.item() == 19

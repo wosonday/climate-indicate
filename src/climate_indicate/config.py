@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     FiniteFloat,
+    Strict,
     StrictInt,
     TypeAdapter,
     model_validator,
@@ -20,6 +21,7 @@ from pydantic import (
 SpiScale = Annotated[
     Literal[1, 3, 6, 12], BeforeValidator(TypeAdapter(StrictInt).validate_python)
 ]
+Number = Annotated[FiniteFloat, Strict()]  # without it, yes would count as 1
 VariableName = Literal[
     "pr", "tasmax", "tasmin", "tas", "hurs", "vpd_hourly", "heat_index_hourly", "q"
 ]
@@ -186,7 +188,7 @@ class ThresholdConfig(_StrictModel):
     """Temperature threshold in degC; each index has its own default."""
 
     id: Literal["hot_days", "hot_spell", "heat_index", "cold_days", "tropical_nights"]
-    threshold: FiniteFloat
+    threshold: Number
 
     @model_validator(mode="before")
     @classmethod
@@ -194,7 +196,7 @@ class ThresholdConfig(_StrictModel):
         return {"threshold": _DEFAULT_THRESHOLDS[data["id"]], **data}
 
 
-ExceedancePercent = Annotated[FiniteFloat, Field(gt=0, lt=100)]
+ExceedancePercent = Annotated[Number, Field(gt=0, lt=100)]
 
 
 def _check_increasing(values: list[float]) -> list[float]:
@@ -208,7 +210,7 @@ class RainDaysConfig(_StrictModel):
 
     id: Literal["rain_days"]
     thresholds: Annotated[
-        list[Annotated[FiniteFloat, Field(gt=0)]], AfterValidator(_check_increasing)
+        list[Annotated[Number, Field(gt=0)]], AfterValidator(_check_increasing)
     ] = Field(default=[10, 20, 50, 100], min_length=1)
 
 

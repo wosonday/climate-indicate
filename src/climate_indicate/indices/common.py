@@ -1,5 +1,6 @@
 """Steps shared by the yearly indices: spells, reference thresholds and results."""
 
+import numpy as np
 import xarray as xr
 
 from climate_indicate.quality import check_reference_coverage
@@ -9,11 +10,34 @@ MIN_REFERENCE_SHARE = 0.8
 THRESHOLD_MARGIN = 1e-6  # interpolated percentiles have rounding errors
 
 
+def check_threshold(*thresholds: float) -> None:
+    """Reject NaN and infinity, which would count no day at all."""
+    if not thresholds or not np.isfinite(thresholds).all():
+        text = ", ".join(map(str, thresholds)) or "nothing"
+        raise ValueError(f"A threshold must be finite, got {text}")
+
+
+def check_percentage(name: str, value: float) -> None:
+    """Reject 0.95 for 95, which would take the other end of the distribution."""
+    if not 1 <= value < 100:
+        raise ValueError(f"{name} must be at least 1 and below 100, got {value}")
+
+
 def gather_time(da: xr.DataArray) -> xr.DataArray:
     """Put all days of a cell in one chunk, and split the cells to bound its size."""
     if da.chunks is None:
         return da
     return da.chunk({dim: -1 if dim == "time" else "auto" for dim in da.dims})
+
+
+def set_units(da: xr.DataArray, units: str) -> xr.DataArray:
+    """Leave units and the link to a map projection: the rest describes daily input."""
+    link = {
+        key: name
+        for key, name in da.attrs.items()
+        if key == "grid_mapping" and str(name) in da.coords
+    }
+    return da.drop_attrs(deep=False).assign_attrs(link, units=units)
 
 
 def build_yearly_result(
@@ -25,9 +49,7 @@ def build_yearly_result(
     """
     result = xr.Dataset(
         {
-            name: data.where(missing <= MAX_MISSING_DAYS_PER_YEAR).assign_attrs(
-                units=units
-            )
+            name: set_units(data.where(missing <= MAX_MISSING_DAYS_PER_YEAR), units)
             for name, (data, units) in values.items()
         }
     )

@@ -1,9 +1,11 @@
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 import xarray as xr
 
+import climate_indicate as ci
 from climate_indicate.config import InputConfig, VariableConfig, VariableName
 from climate_indicate.readers import read_dataset
 
@@ -323,7 +325,8 @@ def test_netcdf_two_files_require_same_days_and_cells(
     temp.to_netcdf(path, engine="h5netcdf")
     cfg.variables["tas"] = VariableConfig(name="T", path=path, units="K")
     if difference is not None:
-        with pytest.raises(ValueError, match="tas"):
+        detail = {"dimension": "matching dimensions", "lat": "cells .*'lat'"}
+        with pytest.raises(ValueError, match=f"tas: .*{detail.get(difference, 'time')}"):
             read_dataset(cfg)
         return
     with read_dataset(cfg) as out:
@@ -335,12 +338,15 @@ def test_netcdf_two_files_require_same_days_and_cells(
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_netcdf_closes_all_sources(
-    monkeypatch: pytest.MonkeyPatch, failure: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: bool
 ) -> None:
     closed: list[Path] = []
+    first, second = tmp_path / "a.nc", tmp_path / "b.nc"
+    first.touch()
+    second.touch()
 
     def open_source(path: Path, **kwargs: object) -> xr.Dataset:
-        day = "2001-01-02" if failure and path == Path("b.nc") else "2001-01-01"
+        day = "2001-01-02" if failure and path == second else "2001-01-01"
         source = xr.Dataset(
             {"T": ("time", [290.0], {"units": "K"})},
             coords={"time": [np.datetime64(day)]},
@@ -352,8 +358,8 @@ def test_netcdf_closes_all_sources(
     cfg = InputConfig(
         format="netcdf",
         variables={
-            "tasmin": VariableConfig(name="T", path=Path("a.nc")),
-            "tasmax": VariableConfig(name="T", path=Path("b.nc")),
+            "tasmin": VariableConfig(name="T", path=first),
+            "tasmax": VariableConfig(name="T", path=second),
         },
     )
     if failure:
@@ -362,7 +368,7 @@ def test_netcdf_closes_all_sources(
     else:
         with read_dataset(cfg):
             assert not closed
-    assert sorted(closed) == [Path("a.nc"), Path("b.nc")]
+    assert sorted(closed) == [first, second]
 
 
 def test_curvilinear_grids_with_different_names_are_compared(tmp_path: Path) -> None:
@@ -460,7 +466,7 @@ def test_metadata_chooses_station_columns(tmp_path: Path) -> None:
         ("date\n2001-01-01\n", "no stations"),
         ("date,A\n2001-01-01,x\n", "flow.csv: A"),
         ("date,A,B\n2001-01-01,1,2\n2001-01-02,44,01,3\n", "flow.csv: .*line 3"),
-        ("date,A\n2001-01-01,44,01\n2001-01-02,4,5\n", "more fields"),
+        ("date,A\n2001-01-01,44,01\n2001-01-02,4,5\n", "flow.csv: .*line 2"),
     ],
 )
 def test_wrong_wide_csv_raises(tmp_path: Path, text: str, message: str) -> None:
@@ -472,3 +478,179 @@ def test_impossible_discharge_names_station_and_day(tmp_path: Path) -> None:
     text = "date,A,B\n2001-01-01,1,2\n2001-01-02,1,6660609\n"
     with pytest.raises(ValueError, match="stations B, first on 2001-01-02"):
         read_dataset(_write_wide_csv(tmp_path, text))
+
+
+def test_grids_with_coordinates_of_unknown_names_are_rejected(tmp_path: Path) -> None:
+    files = {"tasmin": tmp_path / "low.nc", "tasmax": tmp_path / "high.nc"}
+    time = xr.date_range("2001-01-01", periods=3)
+    for (name, path), latitude in zip(files.items(), ("lat", "nav_lat"), strict=True):
+        cells = [10.0, 20.0] if name == "tasmin" else [20.0, 10.0]
+        xr.Dataset(
+            {name: (("time", "x"), np.full((3, 2), 20.0), {"units": "degC"})},
+            {"time": time, latitude: ("x", cells)},
+        ).to_netcdf(path, engine="h5netcdf")
+    with pytest.raises(ValueError, match="lat and nav_lat.*same names"):
+        ci.read_netcdf(files, tasmin="tasmin", tasmax="tasmax")
+
+
+@pytest.mark.parametrize("has_axes", [True, False])
+def test_files_in_32_and_64_bits_are_one_grid(tmp_path: Path, has_axes: bool) -> None:
+    files = {"tasmin": tmp_path / "low.nc", "tasmax": tmp_path / "high.nc"}
+    for kind, (name, path) in zip(("f8", "f4"), files.items(), strict=True):
+        grid = _create_grid("degC").rename(tp=name)
+        grid = grid.assign_coords(lat=grid.lat.astype(kind), lon=grid.lon.astype(kind))
+        if not has_axes:
+            grid = grid.rename_dims(lat="y", lon="x").drop_indexes(["lat", "lon"])
+        grid.to_netcdf(path, engine="h5netcdf")
+    with ci.read_netcdf(files, tasmin="tasmin", tasmax="tasmax") as result:
+        assert result.lat.values.tolist() == [16.0, 16.1]
+        assert result.lon.values.tolist() == [107.0, 107.1]
+        assert ci.calculate_dtr(result.tasmin, result.tasmax).dtr.sizes["time"] == 1
+
+
+def _create_grid(units: str = "mm") -> xr.Dataset:
+    rain = np.arange(12.0, dtype="float32").reshape(3, 2, 2)
+    return xr.Dataset(
+        {"tp": (("time", "lat", "lon"), rain, {"units": units})},
+        {"time": xr.date_range("2001-01-01", periods=3), "lat": [16.0, 16.1], "lon": [107.0, 107.1]},
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("layout", ["NETCDF3_CLASSIC", "NETCDF3_64BIT"])
+def test_netcdf3_equals_netcdf4(tmp_path: Path, layout: Any) -> None:
+    old, new = tmp_path / "old.nc", tmp_path / "new.nc"
+    _create_grid().to_netcdf(old, engine="scipy", format=layout)
+    _create_grid().to_netcdf(new, engine="h5netcdf")
+    with ci.read_netcdf(old, pr="tp") as first, ci.read_netcdf(new, pr="tp") as second:
+        assert first.pr.chunks is not None
+        xr.testing.assert_identical(first.load(), second.load())
+    # Windows refuses to delete a file that is still open.
+    old.unlink()
+
+
+def test_netcdf3_with_text_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "text.nc"
+    grid = _create_grid().assign_coords(name=("lat", ["Hu\u1ebf", "A"]))
+    grid.assign(expver=("time", ["0001"] * 3)).to_netcdf(path, engine="scipy")
+    with ci.read_netcdf(path, pr="tp") as result:
+        assert result.pr.chunks is not None
+        assert result.pr["name"].values.tolist() == ["Hu\u1ebf", "A"]
+        assert result.pr.sum() == 66
+    path.unlink()
+
+
+def test_time_axis_of_new_era5_files(tmp_path: Path) -> None:
+    path = tmp_path / "era5.nc"
+    grid = _create_grid("m")
+    grid.tp.values /= 1000
+    grid.rename(time="valid_time").assign_coords(number=0).to_netcdf(path, engine="h5netcdf")
+    with ci.read_netcdf(path, pr="tp") as result:
+        assert result.pr.dims == ("time", "lat", "lon")
+        np.testing.assert_allclose(result.pr[0], [[0, 1], [2, 3]])
+
+
+@pytest.mark.parametrize("time", [None, [0, 1, 2]])
+def test_time_without_dates_is_rejected(tmp_path: Path, time: list[int] | None) -> None:
+    path = tmp_path / "steps.nc"
+    grid = _create_grid().drop_vars("time")
+    if time is not None:
+        grid = grid.assign_coords(time=time)
+    grid.to_netcdf(path, engine="h5netcdf")
+    with pytest.raises(ValueError, match=r"steps\.nc: 'tp' has no dates"):
+        ci.read_netcdf(path, pr="tp")
+
+
+def _read_rain(folder: Path, column: str = "rain") -> xr.Dataset:
+    return ci.read_stations(folder, folder / "stations.csv", pr=(column, "mm"))
+
+
+def _write_station(folder: Path, text: str) -> None:
+    (folder / "stations.csv").write_text("id,name,lat,lon\nA,a,16,107\n", encoding="utf-8")
+    (folder / "A.csv").write_text(text, encoding="utf-8")
+
+
+def test_csv_with_two_columns_of_one_name_is_rejected(tmp_path: Path) -> None:
+    _write_station(tmp_path, "date,rain,rain,note,note\n2001-01-01,1,99,a,b\n")
+    with pytest.raises(ValueError, match=r"A\.csv: more than one column 'rain'"):
+        _read_rain(tmp_path)
+    with pytest.raises(ValueError, match=r"A\.csv: missing column 'rain\.1'"):
+        _read_rain(tmp_path, "rain.1")
+    # Columns that are not read may share a name.
+    _write_station(tmp_path, "date,rain,note,note\n2001-01-01,1,a,b\n")
+    assert _read_rain(tmp_path).pr.item() == 1
+    (tmp_path / "stations.csv").write_text("id,name,lat,lat,lon\nA,a,16,17,107\n")
+    with pytest.raises(ValueError, match=r"stations\.csv: more than one column 'lat'"):
+        _read_rain(tmp_path)
+
+
+def test_date_is_not_a_rain_column(tmp_path: Path) -> None:
+    _write_station(tmp_path, "date,rain\n20010101,1\n20010102,2\n")
+    with pytest.raises(ValueError, match=r"A\.csv: column 'date' holds the days"):
+        ci.read_stations(tmp_path, tmp_path / "stations.csv", pr=("date", "mg m-2"))
+
+
+@pytest.mark.parametrize("name", ["A.csv", "stations.csv"])
+def test_csv_that_is_not_utf8_is_named(tmp_path: Path, name: str) -> None:
+    _write_station(tmp_path, "date,rain\n2001-01-01,1\n")
+    text = (tmp_path / name).read_text(encoding="utf-8").replace("a", "\xe0")
+    (tmp_path / name).write_text(text, encoding="latin-1")
+    with pytest.raises(ValueError, match=rf"^{name}: .*UTF-8"):
+        _read_rain(tmp_path)
+
+
+def test_empty_station_table_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "flow.csv"
+    path.touch()
+    with pytest.raises(ValueError, match=r"flow\.csv: no stations"):
+        ci.read_station_table(path, "q", "m3 s-1")
+
+
+@pytest.mark.parametrize("engine", ["scipy", "h5netcdf"])
+def test_cut_netcdf_file_is_named(tmp_path: Path, engine: Any) -> None:
+    path = tmp_path / "cut.nc"
+    _create_grid().to_netcdf(path, engine=engine)
+    content = path.read_bytes()
+    for size in (len(content) - 8, len(content) // 2, 100):
+        path.write_bytes(content[:size])
+        with pytest.raises(ValueError, match=r"^cut\.nc: cannot be read as NetCDF"):
+            ci.read_netcdf(path, pr="tp")
+
+
+@pytest.mark.parametrize("text", ["", "date,rain\n2001-01-01,1\n"])
+def test_file_that_is_not_netcdf_is_named(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "text.nc"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^text\.nc: cannot be read as NetCDF"):
+        ci.read_netcdf(path, pr="tp")
+
+
+def test_missing_variable_is_named_with_those_of_the_file(tmp_path: Path) -> None:
+    _create_grid().to_netcdf(tmp_path / "rain.nc", engine="h5netcdf")
+    with pytest.raises(ValueError, match=r"^rain\.nc: missing variable 'pr'; it has tp$"):
+        ci.read_netcdf(tmp_path / "rain.nc", pr="pr")
+
+
+def test_missing_netcdf_file_and_folder_are_named(tmp_path: Path) -> None:
+    for path in (tmp_path / "rain.nc", tmp_path):
+        with pytest.raises(FileNotFoundError, match=rf"^No such file: .*{path.name}$"):
+            ci.read_netcdf(path, pr="tp")
+
+
+def test_netcdf3_file_is_always_read_by_scipy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Where the netCDF4 library is installed, xarray would use it: it reads a cut file
+    # without an error, with wrong values.
+    engines: list[object] = []
+    open_dataset = xr.open_dataset
+
+    def _record(path: Path, **options: Any) -> xr.Dataset:
+        engines.append(options.get("engine"))
+        return open_dataset(path, **options)
+
+    monkeypatch.setattr(xr, "open_dataset", _record)
+    path = tmp_path / "rain.nc"
+    grid = _create_grid().assign(expver=("time", ["0001"] * 3))  # opened twice
+    grid.to_netcdf(path, engine="scipy")
+    ci.read_netcdf(path, pr="tp").close()
+    assert engines == ["scipy", "scipy"]

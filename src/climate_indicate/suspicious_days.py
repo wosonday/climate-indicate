@@ -7,7 +7,11 @@ import pandas as pd
 import xarray as xr
 
 from climate_indicate.config import load_config
-from climate_indicate.quality import TEMPERATURE_MARGIN
+from climate_indicate.quality import (
+    TEMPERATURE_MARGIN,
+    check_daily_axis,
+    check_units,
+)
 from climate_indicate.readers import read_dataset
 
 _TEMPERATURES = ("tasmax", "tasmin", "tas")
@@ -20,15 +24,18 @@ _MIN_SPREAD = 0.5  # degC; keeps a nearly constant series from being flagged
 
 def _calculate_normal(da: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
     """Return the median and robust standard deviation of each day's time of year."""
-    # Number the days as in a leap year, so that a date has one number in all years.
     day = da.time.dt.dayofyear
-    day = day + ((day > 59) & ~da.time.dt.is_leap_year)
+    length = 360
+    if da.time.dt.calendar != "360_day":
+        # Number the days as in a leap year, so that a date has one number in all years.
+        length = 366
+        day = day + ((day > 59) & ~da.time.dt.is_leap_year)
     number = day.values
     values = da.values
-    normal, spread = np.full((2, 366, *values.shape[1:]), np.nan)
-    for i in range(366):
+    normal, spread = np.full((2, length, *values.shape[1:]), np.nan)
+    for i in range(length):
         distance = abs(number - (i + 1))
-        near = values[np.minimum(distance, 366 - distance) <= WINDOW_DAYS]
+        near = values[np.minimum(distance, length - distance) <= WINDOW_DAYS]
         has_enough = np.isfinite(near).sum(axis=0) >= MIN_WINDOW_VALUES
         near = near[:, has_enough]
         normal[i, has_enough] = np.nanmedian(near, axis=0)
@@ -52,9 +59,19 @@ def find_suspicious_days(dataset: xr.Dataset) -> pd.DataFrame:
     reason names the rules that flagged the day. <variable>_normal is the median of
     the 15 days around that date in all years. Nothing is removed or corrected.
     """
+    if not isinstance(dataset, xr.Dataset):
+        raise TypeError(f"Expected an xarray.Dataset, got {type(dataset).__name__}")
     names = [name for name in _TEMPERATURES if name in dataset]
     if not names:
         raise ValueError("Checking days needs tasmax, tasmin or tas")
+    for name in names:
+        check_daily_axis(dataset[name])
+        check_units(dataset[name], "degC")
+        if set(dataset[name].dims) != {"time", "station"}:
+            raise ValueError(
+                f"{name}: expected dimensions time and station, got "
+                f"{', '.join(map(str, dataset[name].dims))}"
+            )
     table = xr.Dataset({name: dataset[name].reset_coords(drop=True) for name in names})
     table = table.transpose("time", "station").load()
     rules: dict[str, xr.DataArray] = {}

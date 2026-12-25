@@ -8,12 +8,15 @@ from climate_indicate.indices.common import (
     THRESHOLD_MARGIN,
     build_yearly_result,
     calculate_reference_quantile,
+    check_percentage,
+    check_threshold,
     count_run_length,
+    set_units,
     sum_windows,
 )
 from climate_indicate.quality import (
     check_daily_axis,
-    check_precipitation_units,
+    check_units,
     count_missing_days,
     get_year_start_freq,
     validate_rain_values,
@@ -25,7 +28,7 @@ WET_DAY = 1.0 * (1 - THRESHOLD_MARGIN)
 
 def _prepare_rain(pr: xr.DataArray) -> xr.DataArray:
     check_daily_axis(pr)
-    check_precipitation_units(pr)
+    check_units(pr, "mm d-1")
     return validate_rain_values(pr).astype(float)
 
 
@@ -64,6 +67,7 @@ def calculate_rain_days(
     pr: xr.DataArray, thresholds: Sequence[float], year_start_month: int = 1
 ) -> xr.Dataset:
     """Count days of each year with rainfall at or above each threshold in mm."""
+    check_threshold(*thresholds)
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     counts = {
@@ -110,6 +114,7 @@ def calculate_heavy_rain(
 
     Yearly amount, share of the wet-day total, number of days, and the threshold.
     """
+    check_percentage("percentile", percentile)
     pr = _prepare_rain(pr)
     freq = get_year_start_freq(year_start_month)
     threshold = calculate_reference_quantile(
@@ -130,4 +135,4 @@ def calculate_heavy_rain(
         count_missing_days(pr, freq),
     )
     limit = threshold.broadcast_like(heavy).transpose(*heavy.dims)
-    return result.assign({f"{name}_threshold": limit.assign_attrs(units="mm")})
+    return result.assign({f"{name}_threshold": set_units(limit, "mm")})

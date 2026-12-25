@@ -312,7 +312,7 @@ def test_index_thresholds(tmp_path: Path, index: str, default: float) -> None:
     data["indices"] = [{"id": index}]
     cfg = load_config(_write_config(tmp_path, data))
     assert cfg.indices[0].model_dump()["threshold"] == default
-    for value in (float("inf"), float("-inf"), float("nan")):
+    for value in (float("inf"), float("-inf"), float("nan"), True):
         data["indices"] = [{"id": index, "threshold": value}]
         with pytest.raises(ValidationError, match="threshold"):
             load_config(_write_config(tmp_path, data))
@@ -376,6 +376,9 @@ def test_one_csv_for_all_stations(tmp_path: Path) -> None:
         ({"id": "sri_drought", "scale": 2}, "scale"),
         ({"id": "rain_days", "thresholds": [0, 10]}, "thresholds"),
         ({"id": "rain_days", "thresholds": [10, 10]}, "increase"),
+        ({"id": "rain_days", "thresholds": [True, 10]}, "thresholds"),
+        ({"id": "aep_q_max", "percent": [True]}, "percent"),
+        ({"id": "low_flow", "exceedance": True}, "exceedance"),
     ],
 )
 def test_wrong_options_of_extremes(

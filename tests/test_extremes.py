@@ -242,7 +242,7 @@ def test_heavy_rain_by_hand() -> None:
 @pytest.mark.parametrize("limit", [15.1, 20.1, 35.0, 35.3])
 def test_kelvin_equal_to_a_limit_counts_like_celsius(dtype: str, limit: float) -> None:
     kelvin = _create(np.full(365, limit + 273.15), "K").astype(dtype)
-    converted = standardize_temperature(kelvin, "tas")
+    converted = standardize_temperature(kelvin, "tas").rename(None)
     assert converted.dtype == dtype
     for da in (converted, _create(np.full(365, limit), "degC")):
         assert temperature.calculate_hot_days(da, limit).hot_days.item() == 365

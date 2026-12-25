@@ -11,11 +11,11 @@ from climate_indicate.indices.common import (
     MIN_REFERENCE_SHARE,
     count_run_length,
     gather_time,
+    set_units,
 )
 from climate_indicate.quality import (
     calculate_valid_fraction,
     check_daily_axis,
-    check_precipitation_units,
     check_reference_coverage,
     check_units,
     get_year_start_freq,
@@ -23,6 +23,7 @@ from climate_indicate.quality import (
     validate_rain_values,
 )
 
+MIN_VARIATION = 1e-6  # of the highest total; below it a gamma fit is rounding error
 # Column and highest index value of drought, severe and extreme months (McKee, 1993).
 DROUGHT_LEVELS = {"months": -1.0, "severe_months": -1.5, "extreme_months": -2.0}
 
@@ -37,10 +38,10 @@ def _calculate_monthly_sums(daily: xr.DataArray) -> tuple[xr.DataArray, xr.DataA
 def calculate_monthly_total(pr: xr.DataArray) -> xr.DataArray:
     """Return rainfall in mm for complete calendar months and NaN otherwise."""
     check_daily_axis(pr)
-    check_precipitation_units(pr)
+    check_units(pr, "mm d-1")
     pr = validate_rain_values(pr)
     totals, _ = _calculate_monthly_sums(pr)
-    return totals.assign_attrs(units="mm")
+    return set_units(totals, "mm")
 
 
 def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
@@ -50,11 +51,16 @@ def find_unreliable_months(reference_totals: np.ndarray) -> np.ndarray:
     per calendar month, NaN where the accumulation is incomplete.
     Column 0 is January and column 11 is December. A month that is dry in over half
     of its valid years would get a positive index, which means wet, when it is dry.
+    A month whose wet years are all alike has no distribution to compare with.
     """
     is_valid = np.isfinite(reference_totals)
     too_few_years = is_valid.mean(axis=0) < MIN_REFERENCE_SHARE
     mostly_dry = 2 * (reference_totals == 0).sum(axis=0) > is_valid.sum(axis=0)
-    return too_few_years | mostly_dry
+    is_wet = is_valid & (reference_totals > 0)
+    highest = np.where(is_wet, reference_totals, -np.inf).max(axis=0)
+    lowest = np.where(is_wet, reference_totals, np.inf).min(axis=0)
+    never_varies = highest - lowest <= MIN_VARIATION * highest
+    return too_few_years | mostly_dry | never_varies
 
 
 def _standardize_series(
@@ -80,7 +86,7 @@ def calculate_spi(
 ) -> xr.Dataset:
     """Calculate monthly SPI and valid-day fractions at each accumulation scale."""
     check_daily_axis(pr)
-    check_precipitation_units(pr)
+    check_units(pr, "mm d-1")
     return _standardize(validate_rain_values(pr), scales, reference_period, "spi")
 
 
@@ -137,7 +143,7 @@ def _standardize(
             vectorize=True,
             dask="parallelized",
             output_dtypes=[float],
-            keep_attrs=False,
+            keep_attrs=True,
         )
         spi = spi.isel(time=slice(padding, None)).transpose(*fraction.dims)
         coverage = (
@@ -145,7 +151,7 @@ def _standardize(
             if scale == 1
             else valid_days.rolling(time=scale).sum() / days.rolling(time=scale).sum()
         )
-        result[f"{name}_{scale}"] = spi.assign_attrs(units="1")
+        result[f"{name}_{scale}"] = set_units(spi, "1")
         result[f"{name}_{scale}_valid_fraction"] = coverage.assign_attrs(units="1")
     return result
 

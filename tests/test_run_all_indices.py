@@ -58,7 +58,7 @@ def _create_weather() -> xr.Dataset:
     }
     return xr.Dataset(
         {
-            name: (("time", "station"), data, {"units": UNITS[name]})
+            name: (("time", "station"), data, {"units": UNITS[name], "long_name": name})
             for name, data in values.items()
         },
         coords={"time": time, "station": STATIONS},
@@ -129,7 +129,9 @@ def test_formats_agree(results: tuple[Path, Path], index_id: str) -> None:
         from_netcdf = data.load()
     assert set(from_csv.data_vars) == set(from_netcdf.data_vars)
     for name, expected in from_netcdf.data_vars.items():
+        # A description of the daily input does not fit the index.
         assert expected.attrs["units"]
+        assert list(expected.attrs) == ["units"]
         assert expected.notnull().any()
         actual = from_csv[name].sel(station=expected.station)
         np.testing.assert_array_equal(actual[axis], expected[axis])

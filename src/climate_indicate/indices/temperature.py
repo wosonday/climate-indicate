@@ -1,6 +1,6 @@
 """Temperature extreme indices."""
 
-from typing import Literal
+from typing import Literal, get_args
 
 import numpy as np
 import pandas as pd
@@ -9,6 +9,7 @@ from xclim.core.calendar import percentile_doy
 
 from climate_indicate.indices.common import (
     build_yearly_result,
+    check_threshold,
     count_run_length,
     find_long_runs,
     gather_time,
@@ -19,19 +20,30 @@ from climate_indicate.quality import (
     check_daily_axis,
     check_reference_coverage,
     check_units,
+    check_variable,
     count_missing_days,
     get_year_start_freq,
     validate_temperature_values,
 )
 
+ExtremeName = Literal["txx", "txn", "tnx", "tnn"]
+PercentileName = Literal["tx90p", "tx10p", "tn90p", "tn10p"]
 MIN_SPELL_DAYS = 6  # ETCCDI warm and cold spells
 _PERCENTILE_MARGIN = 1e-6
 _MIN_THRESHOLD_COVERAGE = 0.8
 
 
-def _prepare_temperature(da: xr.DataArray) -> xr.DataArray:
+def _get_variable(name: str, known: tuple[str, ...]) -> str:
+    """Return the variable an index needs, from the start of its name."""
+    if name not in known:
+        raise ValueError(f"name must be one of {', '.join(known)}, got {name!r}")
+    return "tasmax" if name.startswith("tx") else "tasmin"
+
+
+def _prepare_temperature(da: xr.DataArray, variable: str) -> xr.DataArray:
     check_daily_axis(da)
     check_units(da, "degC")
+    check_variable(da, variable)
     if da.dtype.kind != "f":
         da = da.astype(float)
     return validate_temperature_values(da)
@@ -41,13 +53,13 @@ def calculate_temperature_extreme(
     da: xr.DataArray,
     year_start_month: int = 1,
     *,
-    name: Literal["txx", "txn", "tnx", "tnn"],
+    name: ExtremeName,
 ) -> xr.Dataset:
     """Compute the yearly highest or lowest value of tasmax or tasmin.
 
     txx and txn take tasmax, tnx and tnn take tasmin; the last letter means max or min.
     """
-    da = _prepare_temperature(da)
+    da = _prepare_temperature(da, _get_variable(name, get_args(ExtremeName)))
     freq = get_year_start_freq(year_start_month)
     years = da.resample(time=freq)
     extreme = years.max() if name in ("txx", "tnx") else years.min()
@@ -58,8 +70,8 @@ def calculate_dtr(
     tasmin: xr.DataArray, tasmax: xr.DataArray, year_start_month: int = 1
 ) -> xr.Dataset:
     """Compute annual mean diurnal temperature range and missing day count."""
-    tasmin = _prepare_temperature(tasmin)
-    tasmax = _prepare_temperature(tasmax)
+    tasmin = _prepare_temperature(tasmin, "tasmin")
+    tasmax = _prepare_temperature(tasmax, "tasmax")
     freq = get_year_start_freq(year_start_month)
     tasmin, tasmax = align_exact(tasmin, tasmax)
     daily_range = tasmax - tasmin
@@ -73,7 +85,8 @@ def calculate_hot_days(
     tasmax: xr.DataArray, threshold: float = 35.0, year_start_month: int = 1
 ) -> xr.Dataset:
     """Compute annual count of days with tasmax at or above threshold."""
-    tasmax = _prepare_temperature(tasmax)
+    check_threshold(threshold)
+    tasmax = _prepare_temperature(tasmax, "tasmax")
     freq = get_year_start_freq(year_start_month)
     days = (tasmax >= threshold - TEMPERATURE_MARGIN).resample(time=freq).sum()
     return build_yearly_result(
@@ -143,14 +156,14 @@ def calculate_percentile_days(
     reference_period: tuple[int, int],
     year_start_month: int = 1,
     *,
-    name: Literal["tx90p", "tx10p", "tn90p", "tn10p"],
+    name: PercentileName,
 ) -> xr.Dataset:
     """Compute the yearly percentage of days beyond a reference percentile.
 
     tx indices take tasmax, tn indices take tasmin. 90p counts days above the 90th
     percentile of the calendar day, 10p counts days below the 10th.
     """
-    da = _prepare_temperature(da)
+    da = _prepare_temperature(da, _get_variable(name, get_args(PercentileName)))
     freq = get_year_start_freq(year_start_month)
     is_warm = name.endswith("90p")
     exceeds, lacks_threshold = _find_exceeding_days(
@@ -170,7 +183,7 @@ def _calculate_spell_days(
     *,
     is_warm: bool,
 ) -> xr.Dataset:
-    da = _prepare_temperature(da)
+    da = _prepare_temperature(da, "tasmax" if is_warm else "tasmin")
     freq = get_year_start_freq(year_start_month)
     exceeds, lacks_threshold = _find_exceeding_days(
         da, reference_period, 90 if is_warm else 10, above=is_warm
@@ -213,7 +226,8 @@ def calculate_hot_spell(
 
     A run keeps its length across the start of the year; a missing day ends it.
     """
-    tasmax = _prepare_temperature(tasmax)
+    check_threshold(threshold)
+    tasmax = _prepare_temperature(tasmax, "tasmax")
     freq = get_year_start_freq(year_start_month)
     is_hot = tasmax >= threshold - TEMPERATURE_MARGIN
     longest = count_run_length(is_hot).resample(time=freq).max()
@@ -226,7 +240,8 @@ def calculate_cold_days(
     tas: xr.DataArray, threshold: float = 15.0, year_start_month: int = 1
 ) -> xr.Dataset:
     """Count days with daily mean temperature at or below threshold, and their longest run."""
-    tas = _prepare_temperature(tas)
+    check_threshold(threshold)
+    tas = _prepare_temperature(tas, "tas")
     freq = get_year_start_freq(year_start_month)
     is_cold = tas <= threshold + TEMPERATURE_MARGIN
     return build_yearly_result(
@@ -242,7 +257,8 @@ def calculate_tropical_nights(
     tasmin: xr.DataArray, threshold: float = 20.0, year_start_month: int = 1
 ) -> xr.Dataset:
     """Count nights with tasmin above threshold (ETCCDI TR uses 20 degC)."""
-    tasmin = _prepare_temperature(tasmin)
+    check_threshold(threshold)
+    tasmin = _prepare_temperature(tasmin, "tasmin")
     freq = get_year_start_freq(year_start_month)
     nights = (tasmin > threshold + TEMPERATURE_MARGIN).resample(time=freq).sum()
     return build_yearly_result(

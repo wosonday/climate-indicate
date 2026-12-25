@@ -10,9 +10,11 @@ from climate_indicate.indices.common import (
     THRESHOLD_MARGIN,
     build_yearly_result,
     calculate_reference_quantile,
+    check_percentage,
     count_run_length,
     find_run_starts,
     gather_time,
+    set_units,
     sum_windows,
 )
 from climate_indicate.quality import (
@@ -90,6 +92,7 @@ def calculate_q_exceeded(
 
     The result is named q95 for 95 percent.
     """
+    check_percentage("percent", percent)
     q = gather_time(_prepare_discharge(q))
     freq = get_year_start_freq(year_start_month)
     flow = q.resample(time=freq).map(
@@ -150,7 +153,7 @@ def _calculate_flow_events(
         count_missing_days(q, freq),
     ).rename({f"{name}_days_missing_days": f"{name}_missing_days"})
     limit = threshold.broadcast_like(yearly["days"]).transpose(*yearly["days"].dims)
-    return result.assign({f"{name}_threshold": limit.assign_attrs(units="m3 s-1")})
+    return result.assign({f"{name}_threshold": set_units(limit, "m3 s-1")})
 
 
 def calculate_high_flow(
@@ -204,10 +207,10 @@ def calculate_flow_duration(q: xr.DataArray, exceedance: Sequence[float]) -> xr.
     )
     return xr.Dataset(
         {
-            "flow_duration": curve.assign_attrs(units="m3 s-1"),
-            "flow_duration_valid_fraction": share.broadcast_like(curve)
-            .transpose(*curve.dims)
-            .assign_attrs(units="1"),
+            "flow_duration": set_units(curve, "m3 s-1"),
+            "flow_duration_valid_fraction": set_units(
+                share.broadcast_like(curve).transpose(*curve.dims), "1"
+            ),
         }
     )
 
@@ -273,7 +276,7 @@ def calculate_bfi(q: xr.DataArray, year_start_month: int = 1) -> xr.Dataset:
     )
     return xr.Dataset(
         {
-            "bfi": kept.assign_attrs(units="1"),
+            "bfi": set_units(kept, "1"),
             "bfi_missing_days": missing,
             "bfi_undefined_days": undefined,
         }
