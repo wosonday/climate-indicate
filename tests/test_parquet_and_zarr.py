@@ -287,12 +287,15 @@ def test_absent_part_that_reads_as_a_code_is_missing(tmp_path: Path, version: An
     assert pr.isnull().all(("lat", "lon")).sum() == 20
 
 
+_DAYS = {"units": "days since 2001-01-01"}
+
+
 def _write_axis(
     store: Path,
     name: str,
     numbers: Any,
     version: Any = 3,
-    units: str = "days since 2001-01-01",
+    days: dict[str, str] = _DAYS,
     **encoding: Any,
 ) -> None:
     """Write rain with one file for each number on one axis."""
@@ -300,9 +303,8 @@ def _write_axis(
     count = len(axes["time"]) * len(axes["x"])
     rain = np.arange(1, 1 + count, dtype="float32") % 3000  # more is refused
     values = rain.reshape(len(axes["time"]), -1), {"units": "mm"}
-    days = ("time", axes["time"], {"units": units})
     # A coordinate without cells is 0 in many files, and Zarr leaves it out.
-    places = {"time": days, "x": axes["x"], "spatial_ref": 0}
+    places = {"time": ("time", axes["time"], days), "x": axes["x"], "spatial_ref": 0}
     xr.Dataset({"tp": (("time", "x"), *values)}, places).to_zarr(
         store,
         zarr_format=version,
@@ -374,23 +376,27 @@ def test_axis_that_lost_a_file_is_an_error(
 @pytest.mark.filterwarnings("error")
 def test_change_of_the_hour_is_no_gap(tmp_path: Path) -> None:
     store = tmp_path / "rain.zarr"
-    _write_axis(store, "time", [0, 25, 49, 73], units="hours since 2021-10-30 22:00")
+    paris = {"units": "hours since 2021-10-30 22:00"}
+    _write_axis(store, "time", [0, 25, 49, 73], days=paris)
     assert len(_get_parts(store, "time")) == 3
     assert ci.read_zarr(store, pr="tp").pr.notnull().all()
 
 
 @pytest.mark.parametrize(
-    ("numbers", "units"),
+    ("numbers", "days"),
     [
-        ([-74, -49, -25, -1], "hours since 2021-11-03"),  # midnight in Paris
-        ([-4321, -2881, -1441, -1], "minutes since 1970-01-01"),
+        ([-74, -49, -25, -1], {"units": "hours since 2021-11-03"}),  # midnight in Paris
+        (
+            [-4321, -2881, -1441, -1],  # one minute before midnight
+            {"units": "minutes since 1970-01-01", "calendar": "360_day"},
+        ),
     ],
 )
 def test_last_day_that_moves_to_the_next_gives_a_warning(
-    tmp_path: Path, numbers: list[int], units: str
+    tmp_path: Path, numbers: list[int], days: dict[str, str]
 ) -> None:
     store = tmp_path / "rain.zarr"
-    _write_axis(store, "time", numbers, units=units)
+    _write_axis(store, "time", numbers, days=days)
     _get_parts(store, "time")[-1].unlink()
     with pytest.warns(UserWarning, match="1 of 4 parts of 'time' are absent and read as"):
         ci.read_zarr(store, pr="tp")
