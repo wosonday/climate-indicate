@@ -31,8 +31,8 @@ def test_every_public_name_resolves() -> None:
 
 def test_public_names_are_the_steps_of_the_work() -> None:
     # reports/python-api/make_data.py counts the names in the same groups
-    steps = ("read_", "prepare", "find_", "calculate_")
-    assert [name for name in ci.__all__ if not name.startswith(steps)] == []
+    steps = ("read_", "find_", "calculate_")
+    assert [name for name in ci.__all__ if not name.startswith(steps)] == ["prepare"]
 
 
 def test_import_is_light_and_first_use_is_quiet() -> None:
