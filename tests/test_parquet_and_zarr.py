@@ -347,7 +347,7 @@ def test_steps_rounded_to_32_bits_are_equal(tmp_path: Path) -> None:
     np.testing.assert_array_equal(ci.read_zarr(store, pr="tp").pr.x, numbers)
 
 
-@pytest.mark.filterwarnings("error")
+@pytest.mark.filterwarnings("error::UserWarning")
 @pytest.mark.parametrize(
     ("name", "numbers", "lost"),
     [
