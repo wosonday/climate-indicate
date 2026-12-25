@@ -147,7 +147,6 @@ def _remove_codes(da: xr.DataArray, missing: float | Sequence[float]) -> xr.Data
     if not np.issubdtype(codes.dtype, np.number) or not np.isfinite(codes).all():
         raise ValueError(f"missing: expected numbers such as -99, got {missing!r}")
     # Values packed in 16 bits become float32, rounded in proportion to their offset.
-    # The offset is at most 33 000 steps, so the margin stays far below one step.
     packing = da.encoding if da.dtype == np.float32 else {}
     offset = np.abs(packing.get("add_offset", 0)).max()
     for code in codes.astype(float):

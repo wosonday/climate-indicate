@@ -287,7 +287,9 @@ def test_absent_part_that_reads_as_a_code_is_missing(tmp_path: Path, version: An
     assert pr.isnull().all(("lat", "lon")).sum() == 20
 
 
-def _write_axis(store: Path, name: str, numbers: Any, version: Any = 3) -> None:
+def _write_axis(
+    store: Path, name: str, numbers: Any, version: Any = 3, **encoding: Any
+) -> None:
     """Write rain with one file for each number on one axis."""
     axes = {"time": np.arange(1, 4), "x": np.arange(5.0, 8)} | {name: np.array(numbers)}
     rain = np.arange(1, 1 + len(axes["time"]) * len(axes["x"]), dtype="float32")
@@ -296,7 +298,10 @@ def _write_axis(store: Path, name: str, numbers: Any, version: Any = 3) -> None:
     # A coordinate without cells is 0 in many files, and Zarr leaves it out.
     places = {"time": days, "x": axes["x"], "spatial_ref": 0}
     xr.Dataset({"tp": (("time", "x"), *values)}, places).to_zarr(
-        store, zarr_format=version, consolidated=False, encoding={name: {"chunks": (1,)}}
+        store,
+        zarr_format=version,
+        consolidated=False,
+        encoding={name: {"chunks": (1,)} | encoding},
     )
 
 
@@ -310,6 +315,7 @@ def _write_axis(store: Path, name: str, numbers: Any, version: Any = 3) -> None:
         ("time", [0]),
         ("x", [0, 1, 2]),
         ("x", [1, 0, -1]),
+        ("x", [0, 21, 41, 61]),
     ],
 )
 def test_axis_without_the_file_of_its_zero_is_complete(
@@ -334,18 +340,29 @@ def test_axis_without_the_file_of_its_zero_is_complete(
         ("time", [0, 1, 2], 0),
         ("time", [3, 2, 1], 0),
         ("x", [1, 2, 3], -1),
+        ("x", np.array([1, 2, 3], dtype="uint8"), -1),
         ("x", [0.0, 0.1, 0.2], -1),
+        ("x", [5.0], 0),
         ("x", ["A", "B"], 0),
     ],
 )
 def test_axis_that_lost_a_file_is_an_error(
-    tmp_path: Path, name: str, numbers: list[Any], lost: int
+    tmp_path: Path, name: str, numbers: Any, lost: int
 ) -> None:
     store = tmp_path / "rain.zarr"
     _write_axis(store, name, numbers)
     ci.read_zarr(store, pr="tp")
     _get_parts(store, name)[lost].unlink()
     with pytest.raises(ValueError, match=rf"^rain\.zarr: . of . parts of '{name}' are absent$"):
+        ci.read_zarr(store, pr="tp")
+
+
+def test_axis_with_another_fill_value_is_never_complete_without_a_file(tmp_path: Path) -> None:
+    store = tmp_path / "rain.zarr"
+    _write_axis(store, "x", [16.0, 16.1], version=2, _FillValue=1e20)
+    ci.read_zarr(store, pr="tp")
+    _get_parts(store, "x")[1].unlink()
+    with pytest.raises(ValueError, match=r"^rain\.zarr: 1 of 2 parts of 'x' are absent$"):
         ci.read_zarr(store, pr="tp")
 
 

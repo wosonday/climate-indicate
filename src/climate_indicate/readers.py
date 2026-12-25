@@ -272,8 +272,9 @@ def _warn_about_parts(message: str, value: str) -> None:
 def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
     """Refuse days and positions that lack parts: values would be at wrong places.
 
-    Zarr reads an absent part as 0, and writers leave out a part that holds only 0. So
-    an axis can be complete without the file of its 0. Beside a gap no one can tell.
+    Most often Zarr reads an absent part as 0, and writers leave out a part that holds
+    only 0. So an axis can be complete without the file of its 0, which lies between
+    its neighbours then. Beside a gap it can also be a number that was lost.
     """
     for name, coordinate in da.coords.items():
         if name not in da.dims and (name not in DEGREES or not coordinate.ndim):
@@ -282,16 +283,16 @@ def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
         if not absent:
             continue
         message = f"{store.name}: {absent} of {total} parts of {name!r} are absent"
-        if axis.dtype.kind not in "iuf":
-            raise ValueError(message)
+        if axis.fill_value or axis.dtype.kind not in "iuf":
+            raise ValueError(message)  # it is not read as 0
         numbers = axis[:].astype(float).ravel()
         steps = np.diff(numbers)
-        zeros = np.flatnonzero(numbers == (axis.fill_value or 0))
-        if len(zeros) != 1 or not ((steps > 0).all() or (steps < 0).all()):
+        if not ((steps > 0).all() or (steps < 0).all()):
             raise ValueError(message)
-        beside = steps[max(zeros[0] - 1, 0) : zeros[0] + 1]
+        zero = np.flatnonzero(numbers == 0)[0]
+        beside = steps[max(zero - 1, 0) : zero + 1]
         if len(beside) and not np.allclose(beside, np.median(steps), rtol=0.1):
-            _warn_about_parts(message, str(coordinate.values.ravel()[zeros[0]])[:10])
+            _warn_about_parts(message, str(coordinate.values.ravel()[zero])[:10])
 
 
 def _warn_about_absent_values(da: xr.DataArray, store: Path) -> None:

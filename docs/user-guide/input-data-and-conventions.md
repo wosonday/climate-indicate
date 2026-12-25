@@ -94,7 +94,7 @@ with ci.read_zarr("rain.zarr", pr="tp") as grid:
 ```
 
 - Cần gói `zarr`, xem [cài đặt](../../README.md#cài-đặt).
-- **Thiếu tệp chứa ngày hoặc vị trí là lỗi**, vì các giá trị sẽ nằm sai chỗ: `parts of 'time' are absent`. Hãy chép lại kho.
+- **Thiếu tệp chứa ngày hoặc vị trí là lỗi**, vì các giá trị sẽ nằm sai chỗ: `parts of 'time' are absent`. Khi không thể biết chắc, chương trình chỉ cảnh báo và nêu ngày đã đọc được. Hãy so kho với bản gốc.
 - **Thiếu tệp chứa giá trị không phải là lỗi.** Zarr coi một phần vắng mặt là phần chỉ chứa giá trị nền. Giá trị nền thường là `NaN`, nên các ngày đó thành ngày thiếu. Khi giá trị nền là một con số, như 0, chương trình cảnh báo `parts of ... are absent and read as 0`. Kho đủ tệp cũng có thể gặp cảnh báo này, vì nhiều công cụ không ghi những phần toàn số 0. Nếu kho được chép từ nơi khác, hãy so số tệp với bản gốc.
 - Kho trên mạng hoặc trong tệp zip: mở bằng `xr.open_zarr`, rồi đưa từng biến vào [`prepare`](python-api.md#từ-bảng-và-mảng). Cách này không phát hiện kho thiếu tệp.
 
