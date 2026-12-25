@@ -32,7 +32,7 @@ TEMPERATURE_MARGIN = 1e-4  # degC; kelvin in float32 has steps of 3e-5
 _HUMIDITY_RANGE = (0, 105)
 # The record is about 1825 mm in a day; more means wrong units or a missing-value code.
 _RAIN_RANGE = (-0.01, 3000)
-_DEGREES = {"lat", "lon", "latitude", "longitude"}
+DEGREES = {"lat", "lon", "latitude", "longitude"}
 # Degrees, about 10 m; longitudes in float32 have steps of 3e-5.
 _POSITION_MARGIN = 1e-4
 # The largest river, the Amazon, stays below 400 000 m3/s.
@@ -42,19 +42,13 @@ _HOURLY_RULES = {
     "vpd_hourly": ("kPa", 0.0, 20.0),
     "heat_index_hourly": ("degC", -90.0, 100.0),
 }
-_CONVERTERS = {
-    "mm d-1": "standardize_precipitation",
-    "degC": "standardize_temperature",
-    "%": "standardize_humidity",
-    "m3 s-1": "standardize_discharge",
-}
 
 
 def check_array(da: object) -> None:
     """Require an xarray array, the input of all index functions."""
     if isinstance(da, xr.DataArray):
         return
-    hint = ""
+    hint = "; prepare makes one from daily pandas or NumPy data"
     if isinstance(da, xr.Dataset):
         hint = f"; choose one of {', '.join(map(str, da.data_vars))}"
     raise TypeError(f"Expected an xarray.DataArray, got {type(da).__name__}{hint}")
@@ -91,8 +85,8 @@ def _convert_units(
         else None
     )
     hint = (
-        f'; if the file has no real units, give them: {name}=("name in file", '
-        f'"{target}") in read_netcdf, or units: "{target}" in YAML'
+        f'; give them if the data have none: units="{target}" in prepare, '
+        f'{name}=("name in file", "{target}") in read_netcdf, units: "{target}" in YAML'
     )
     parsed = None
     if isinstance(file_units, str) and file_units.strip():
@@ -132,8 +126,9 @@ def _check_values(da: xr.DataArray, errors: dict[str, xr.DataArray]) -> None:
         if "station" in da.dims:
             stations = da["station"].isel(station=invalid).values
             text += f" at stations {', '.join(map(str, stations))}"
-        if mask.dims == ("time", "station"):
-            first = mask["time"].values[mask.any("station").values][0]
+        if "time" in mask.dims and set(mask.dims) <= {"time", "station"}:
+            is_wrong = mask.any([dim for dim in mask.dims if dim != "time"])
+            first = mask["time"].values[is_wrong.values][0]
             text += f", first on {str(first)[:10]}"
         raise ValueError(text)
 
@@ -197,7 +192,7 @@ def validate_hourly_summary(da: xr.DataArray, name: str) -> xr.DataArray:
     """Check units, days and range; lazy input raises when computed."""
     units, low, high = _HOURLY_RULES[name]
     check_daily_axis(da)
-    check_units(da, units, "standardize_hourly_summary")
+    check_units(da, units)
     check_variable(da, name)
     return _validate_range(da, low, high, f"{name} ({units})")
 
@@ -258,7 +253,7 @@ def _raise_for_fractions(values: np.ndarray, is_fraction: np.ndarray) -> np.ndar
     if is_fraction.any():
         raise ValueError(
             "hurs values never exceed 1.5% and may be fractions; if so, set their "
-            "units to '1' and use standardize_humidity"
+            "units to '1' and use prepare"
         )
     return values
 
@@ -289,8 +284,7 @@ def check_daily_axis(pr: xr.DataArray) -> None:
         or not np.all((dates[1:] - dates[:-1]) == timedelta(days=1))
     ):
         raise ValueError(
-            "Expected a continuous daily time axis; standardize_daily_time adds "
-            "absent days as NaN"
+            "Expected a continuous daily time axis; prepare adds absent days as NaN"
         )
 
 
@@ -327,7 +321,7 @@ def _find_positions(da: xr.DataArray, located: set[Hashable]) -> set[str]:
         dim
         for dim in set(da.dims) - {"time"} - located
         if dim not in da.indexes
-        or (dim not in _DEGREES and _is_counter(da.indexes[dim]))
+        or (dim not in DEGREES and _is_counter(da.indexes[dim]))
     }
     return {
         str(name)
@@ -368,7 +362,7 @@ def match_cells(first: xr.DataArray, second: xr.DataArray) -> xr.DataArray:
             f"Only one input has labels on {', '.join(sorted(map(str, one_sided)))}; "
             "give them to both or to neither"
         )
-    names = {*_DEGREES, "station"} & set(first.coords) & set(second.coords)
+    names = {*DEGREES, "station"} & set(first.coords) & set(second.coords)
     # Latitude or longitude alone is not enough: a whole row of cells can share it.
     located = {*first.lat.dims, *first.lon.dims} if {"lat", "lon"} <= names else set()
     left, right = _find_positions(first, located), _find_positions(second, located)
@@ -429,11 +423,21 @@ def check_reference_coverage(
         raise ValueError(message)
 
 
-def check_dates(da: xr.DataArray) -> None:
-    """Require an array with dates on its time axis."""
+def check_dates(da: xr.DataArray, source: str | None = None) -> None:
+    """Require an array with dates on its time axis; source names it in errors."""
     check_array(da)
-    if not isinstance(da.indexes.get("time"), DATE_INDEXES) or not da.sizes["time"]:
-        raise ValueError("Expected a time axis with dates")
+    source = source or str(da.name or "Input")
+    dates = da.indexes.get("time")
+    if not isinstance(dates, DATE_INDEXES) or dates.empty:
+        raise ValueError(
+            f"{source}: no dates on the time axis; make them with pd.to_datetime"
+        )
+    if isinstance(dates, pd.DatetimeIndex) and dates.tz is not None:
+        raise ValueError(
+            f"{source}: dates have a time zone; tz_localize(None) removes it"
+        )
+    if dates.hasnans:
+        raise ValueError(f"{source}: empty date (NaT) on the time axis")
 
 
 def standardize_daily_time(da: xr.DataArray) -> xr.DataArray:
@@ -488,13 +492,10 @@ def count_missing_days(da: xr.DataArray, freq: str) -> xr.DataArray:
     return missing
 
 
-def check_units(
-    da: xr.DataArray, expected: str, converter: str | None = None
-) -> None:
-    """Require units already normalized by the reader."""
+def check_units(da: xr.DataArray, expected: str) -> None:
+    """Require units already converted by prepare or a reader."""
     units = da.attrs.get("units")
     if units != expected:
-        converter = converter or _CONVERTERS[expected]
         raise ValueError(
-            f"Expected units {expected!r}, got {units!r}; {converter} converts them"
+            f"Expected units {expected!r}, got {units!r}; prepare converts them"
         )

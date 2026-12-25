@@ -1,6 +1,8 @@
 # climate-indicate
 
-Công cụ tính các chỉ số về mưa, hạn, nhiệt độ, độ ẩm và dòng chảy từ số liệu ngày của trạm (CSV) hoặc lưới (NetCDF), dùng từ **Python**. Cùng một định nghĩa chỉ số cho kết quả nhất quán giữa hai định dạng đầu vào.
+Công cụ tính các chỉ số về mưa, hạn, nhiệt độ, độ ẩm và dòng chảy từ số liệu ngày của trạm hoặc lưới, dùng từ **Python**.
+
+Số liệu vào là bảng pandas, mảng NumPy hoặc xarray, hay tệp CSV, Parquet, NetCDF, Zarr. Mọi đường vào đều qua cùng một bước tiền xử lý: xếp ngày, đổi mã thiếu, đổi đơn vị, kiểm tra giá trị. Vì vậy cùng số liệu thì cùng kết quả, dù ở định dạng nào.
 
 ## Cài đặt
 
@@ -19,6 +21,12 @@ $env:UV_PROJECT_ENVIRONMENT = ".venv-windows"
 uv sync
 ```
 
+Hai lệnh trên đã cài sẵn `pyarrow` (đọc Parquet) và `zarr`. Khi cài gói này vào một dự án khác, hai thư viện đó là tùy chọn:
+
+```bash
+uv add "climate-indicate[parquet,zarr] @ D:/Project/climate-indicate"
+```
+
 ## Dùng thử
 
 Lưu thành `try_it.py` rồi chạy `uv run python try_it.py`. Số liệu là giả.
@@ -29,25 +37,29 @@ import pandas as pd
 
 import climate_indicate as ci
 
-# Made-up daily rain, one column per station
+# Made-up daily rain: days in the index, one column per station
 days = pd.date_range("1981-01-01", "2012-12-31", name="date")
 rain = np.random.default_rng(1).gamma(0.2, 30, (days.size, 2)).round(1)
-pd.DataFrame(rain, days, ["HUE", "DANANG"]).to_csv("rain.csv")
+table = pd.DataFrame(rain, days, ["HUE", "DANANG"])
 
-data = ci.read_station_table("rain.csv", "pr", "mm d-1")   # units are checked
-rx5day = ci.calculate_rx_nday(data["pr"], days=5)          # an xarray.Dataset
+pr = ci.prepare(table, "pr", "mm d-1", missing=[-99])  # days, units and values checked
+rx5day = ci.calculate_rx_nday(pr, days=5)              # an xarray.Dataset
 print(rx5day.to_dataframe().head())
 rx5day.to_netcdf("rx5day.nc")
 
-levels = ci.calculate_aep(rx5day["rx5day"], [5, 10])       # 5% and 10% a year
+levels = ci.calculate_aep(rx5day["rx5day"], [5, 10])   # 5% and 10% a year
 print(levels.to_dataframe())
+
+# The same data from a file
+table.to_csv("rain.csv")
+pr = ci.read_station_table("rain.csv", "pr", "mm d-1")["pr"]
 ```
 
 ## Tài liệu
 
 - [Mục lục hướng dẫn, với ví dụ đầy đủ hơn](docs/user-guide/README.md)
-- [Đọc số liệu và gọi hàm từ Python](docs/user-guide/python-api.md)
-- [Chuẩn bị số liệu đầu vào](docs/user-guide/input-data-and-conventions.md)
+- [Đưa số liệu vào và gọi hàm từ Python](docs/user-guide/python-api.md)
+- [Quy tắc của số liệu và từng loại tệp](docs/user-guide/input-data-and-conventions.md)
 - [Công thức và quy tắc của từng chỉ số](docs/user-guide/indices.md)
 - [Chọn, tìm và dùng Tmax, Tmin](docs/temperature-indices.md)
 - [Chạy với kịch bản biến đổi khí hậu](docs/climate-scenarios.md)

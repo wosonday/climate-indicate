@@ -1,8 +1,8 @@
-"""Climate indices from station CSV and gridded data.
+"""Climate indices from daily station and gridded data.
 
-Read data with read_stations, read_station_table or read_netcdf, then pass its
-variables to the calculate_* functions. find_suspicious_days lists station
-temperatures to look at first.
+prepare takes pandas, NumPy and xarray data; read_stations, read_station_table,
+read_netcdf and read_zarr take files. Pass the variables to the calculate_* functions.
+find_suspicious_days lists station temperatures to look at first.
 """
 
 import logging
@@ -60,6 +60,7 @@ if TYPE_CHECKING:
         calculate_tropical_nights,
         calculate_wsdi,
     )
+    from climate_indicate.preparation import prepare
     from climate_indicate.quality import (
         standardize_daily_time,
         standardize_discharge,
@@ -72,6 +73,7 @@ if TYPE_CHECKING:
         read_netcdf,
         read_station_table,
         read_stations,
+        read_zarr,
     )
     from climate_indicate.suspicious_days import find_suspicious_days
 
@@ -111,9 +113,11 @@ __all__ = [
     "calculate_vpd",
     "calculate_wsdi",
     "find_suspicious_days",
+    "prepare",
     "read_netcdf",
     "read_station_table",
     "read_stations",
+    "read_zarr",
     "standardize_daily_time",
     "standardize_discharge",
     "standardize_hourly_summary",
@@ -169,6 +173,7 @@ _MODULES = {
         "calculate_tropical_nights",
         "calculate_wsdi",
     ),
+    "preparation": ("prepare",),
     "quality": (
         "standardize_daily_time",
         "standardize_discharge",
@@ -181,6 +186,7 @@ _MODULES = {
         "read_netcdf",
         "read_station_table",
         "read_stations",
+        "read_zarr",
     ),
     "suspicious_days": ("find_suspicious_days",),
 }

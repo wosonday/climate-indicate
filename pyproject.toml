@@ -19,11 +19,24 @@ dependencies = [
     "xclim>=1.0.2,<2",
 ]
 
+[project.optional-dependencies]
+parquet = ["pyarrow>=22"]
+zarr = ["zarr>=3.1.2"]
+
 [project.scripts]
 climate-indicate = "climate_indicate.cli:main"
 
 [dependency-groups]
-dev = ["basedpyright", "cdsapi>=0.7.7", "pandas-stubs", "pytest>=9.2.0", "ruff", "types-pyyaml"]
+dev = [
+    "basedpyright",
+    "cdsapi>=0.7.7",
+    "pandas-stubs",
+    "pyarrow>=22",
+    "pytest>=9.2.0",
+    "ruff",
+    "types-pyyaml",
+    "zarr>=3.1.2",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]

@@ -167,7 +167,7 @@ def test_years_without_dates_are_rejected(time: range | None) -> None:
     yearly = _create_years(np.arange(30.0)).drop_vars("time")
     if time is not None:
         yearly = yearly.assign_coords(time=list(time))
-    with pytest.raises(ValueError, match="time axis with dates"):
+    with pytest.raises(ValueError, match="no dates on the time axis"):
         calculate_aep(yearly, [5])
 
 

@@ -26,7 +26,7 @@ Mỗi chỉ số nhiệt độ chỉ dùng đúng biến của nó. Hàm báo l�
 
 ### Số liệu ngày có sẵn
 
-Khi đọc, ghi tên cột (CSV) hoặc tên biến (NetCDF). Bên trái dấu `=` là tên của climate-indicate, bên phải là tên trong tệp và đơn vị:
+Khi đọc, ghi tên cột (CSV, Parquet) hoặc tên biến (NetCDF, Zarr). Bên trái dấu `=` là tên của climate-indicate, bên phải là tên trong tệp và đơn vị:
 
 ```python
 import climate_indicate as ci
@@ -65,7 +65,7 @@ for name in daily:
 ```
 
 - Giờ bị thiếu trong tệp phải được thêm vào dưới dạng `NaN` trước (`hourly.resample(time="h").asfreq()`); giờ bị lặp phải được xử lý riêng. Ngày không đủ 24 giá trị cho `NaN`.
-- Đoạn mẫu giữ đơn vị gốc. Hàm chỉ nhận `degC`, nên hãy đổi trước: `tasmax = ci.standardize_temperature(daily["tasmax"], "tasmax")`.
+- Đoạn mẫu giữ đơn vị gốc. Đưa từng biến qua `prepare` trước khi tính, bước này đổi sang °C: `tasmax = ci.prepare(daily["tasmax"], "tasmax")`.
 - Giá trị cao nhất trong 24 số liệu giờ thường thấp hơn Tmax đo bằng nhiệt kế tối cao, vì đỉnh có thể rơi vào giữa hai giờ. Không nên so trực tiếp hai loại.
 
 ## 3. Chỉ số nào dùng biến nào

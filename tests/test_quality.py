@@ -511,5 +511,5 @@ def test_filling_days_needs_dates(time: list[int] | None) -> None:
     da = daily([1.0, 2.0]).drop_vars("time")
     if time is not None:
         da = da.isel(time=slice(len(time))).assign_coords(time=time)
-    with pytest.raises(ValueError, match="time axis with dates"):
+    with pytest.raises(ValueError, match="no dates on the time axis"):
         standardize_daily_time(da)

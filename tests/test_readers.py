@@ -63,12 +63,36 @@ def test_csv_empty_coordinate_raises(csv_config: InputConfig, coords: str) -> No
         read_dataset(csv_config)
 
 
-def test_csv_empty_elevation_is_allowed(csv_config: InputConfig) -> None:
+def test_stations_can_miss_other_days(tmp_path: Path) -> None:
+    for station, days in (("A", (1, 2, 3, 5)), ("B", (1, 2, 3, 7))):
+        rows = "".join(f"2001-01-{day:02d},{day}\n" for day in days)
+        (tmp_path / f"{station}.csv").write_text(f"date,rain\n{rows}", encoding="utf-8")
+    stations = tmp_path / "list.csv"
+    stations.write_text("id,name,lat,lon\nA,a,16,107\nB,b,16,107\n", encoding="utf-8")
+    pr = ci.read_stations(tmp_path, stations, pr=("rain", "mm d-1")).pr
+    nan = np.nan
+    expected = [[1, 2, 3, nan, 5, nan, nan], [1, 2, 3, nan, nan, nan, 7]]
+    np.testing.assert_array_equal(pr.transpose().values, expected)
+
+
+def test_csv_name_and_elevation_can_be_empty(csv_config: InputConfig) -> None:
     assert csv_config.path is not None
     (csv_config.path / "stations.csv").write_text(
-        "id,name,lat,lon,elev\n007,Huế,16.5,107.6,\n", encoding="utf-8"
+        "id,name,lat,lon,elev\n007,,16.5,107.6,\n", encoding="utf-8"
     )
-    assert np.isnan(read_dataset(csv_config).elev.item())
+    data = read_dataset(csv_config)
+    assert np.isnan(data.elev.item())
+    assert data["name"].item() == ""
+
+
+@pytest.mark.parametrize("second", ["", "007"])
+def test_csv_station_list_needs_different_ids(csv_config: InputConfig, second: str) -> None:
+    assert csv_config.path is not None
+    (csv_config.path / "stations.csv").write_text(
+        f"id,name,lat,lon\n007,Huế,16.5,107.6\n{second},Ba,13,109\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"^stations\.csv: missing or duplicate station ID"):
+        read_dataset(csv_config)
 
 
 @pytest.mark.parametrize("column", ["id", "name", "lat", "lon"])
@@ -249,14 +273,14 @@ def test_netcdf_variable_without_time_raises(tmp_path: Path) -> None:
     cfg = InputConfig(
         format="netcdf", path=path, variables={"pr": VariableConfig(name="rain")}
     )
-    with pytest.raises(ValueError, match=r"static\.nc.*rain"):
+    with pytest.raises(ValueError, match=r"static\.nc: pr: no dimension 'time'"):
         read_dataset(cfg)
 
 
 def test_netcdf_duplicate_timestamp_raises(tmp_path: Path) -> None:
     times = np.array(["2001-01-02T12", "2001-01-02T12"], dtype="datetime64[h]")
     cfg = _write_netcdf(tmp_path / "duplicate.nc", times)
-    with pytest.raises(ValueError, match=r"(?i)duplicate day 2001-01-02"):
+    with pytest.raises(ValueError, match="more than one value on 2001-01-02"):
         read_dataset(cfg)
 
 
@@ -556,7 +580,7 @@ def test_time_without_dates_is_rejected(tmp_path: Path, time: list[int] | None) 
     if time is not None:
         grid = grid.assign_coords(time=time)
     grid.to_netcdf(path, engine="h5netcdf")
-    with pytest.raises(ValueError, match=r"steps\.nc: 'tp' has no dates"):
+    with pytest.raises(ValueError, match=r"steps\.nc: pr: no dates on the time axis"):
         ci.read_netcdf(path, pr="tp")
 
 
@@ -631,9 +655,10 @@ def test_missing_variable_is_named_with_those_of_the_file(tmp_path: Path) -> Non
 
 
 def test_missing_netcdf_file_and_folder_are_named(tmp_path: Path) -> None:
-    for path in (tmp_path / "rain.nc", tmp_path):
-        with pytest.raises(FileNotFoundError, match=rf"^No such file: .*{path.name}$"):
-            ci.read_netcdf(path, pr="tp")
+    with pytest.raises(FileNotFoundError, match=r"^No such file: .*rain\.nc$"):
+        ci.read_netcdf(tmp_path / "rain.nc", pr="tp")
+    with pytest.raises(IsADirectoryError, match=rf"{tmp_path.name} is a folder"):
+        ci.read_netcdf(tmp_path, pr="tp")
 
 
 def test_netcdf3_file_is_always_read_by_scipy(

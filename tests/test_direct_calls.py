@@ -147,7 +147,7 @@ def test_highest_rain_on_record_is_accepted() -> None:
 )
 def test_input_must_be_an_xarray_array(function: Any, wrong: Any) -> None:
     name = type(wrong).__name__
-    with pytest.raises(TypeError, match=rf"Expected an xarray\.DataArray, got {name}$"):
+    with pytest.raises(TypeError, match=rf"xarray\.DataArray, got {name}; prepare makes one"):
         function(wrong)
 
 
@@ -159,20 +159,19 @@ def test_whole_dataset_is_rejected_with_its_variables() -> None:
 
 
 def test_unit_and_axis_errors_name_the_function_that_helps() -> None:
-    with pytest.raises(ValueError, match="'degC', got 'K'; standardize_temperature"):
+    with pytest.raises(ValueError, match="'degC', got 'K'; prepare converts them"):
         ci.calculate_hot_days(_create_daily(300, "K"))
-    with pytest.raises(ValueError, match="'%', got '1'; standardize_humidity"):
+    with pytest.raises(ValueError, match="'%', got '1'; prepare converts them"):
         ci.calculate_hurs_mean(_create_daily(0.8, "1"))
-    with pytest.raises(ValueError, match="'mm d-1', got 'mm'; standardize_precipitation"):
+    with pytest.raises(ValueError, match="'mm d-1', got 'mm'; prepare converts them"):
         ci.calculate_prcptot(_create_daily(3, "mm"))
-    # standardize_temperature would reject a Heat Index above 60 degC.
     warm, hurs = _create_daily(30, "degC"), _create_daily(80, "%")
-    with pytest.raises(ValueError, match="'degC', got 'K'; standardize_hourly_summary"):
+    with pytest.raises(ValueError, match="'degC', got 'K'; prepare converts them"):
         ci.calculate_heat_index(
             warm, hurs, heat_index_hourly=_create_daily(335, "K")
         ).compute()
     gap = _create_daily(30, "degC").drop_sel(time="2001-05-05")
-    with pytest.raises(ValueError, match="daily time axis; standardize_daily_time"):
+    with pytest.raises(ValueError, match="daily time axis; prepare adds absent days"):
         ci.calculate_hot_days(gap)
 
 
