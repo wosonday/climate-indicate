@@ -61,14 +61,6 @@ if TYPE_CHECKING:
         calculate_wsdi,
     )
     from climate_indicate.preparation import prepare
-    from climate_indicate.quality import (
-        standardize_daily_time,
-        standardize_discharge,
-        standardize_hourly_summary,
-        standardize_humidity,
-        standardize_precipitation,
-        standardize_temperature,
-    )
     from climate_indicate.readers import (
         read_netcdf,
         read_station_table,
@@ -118,12 +110,6 @@ __all__ = [
     "read_station_table",
     "read_stations",
     "read_zarr",
-    "standardize_daily_time",
-    "standardize_discharge",
-    "standardize_hourly_summary",
-    "standardize_humidity",
-    "standardize_precipitation",
-    "standardize_temperature",
 ]
 
 _MODULES = {
@@ -174,14 +160,6 @@ _MODULES = {
         "calculate_wsdi",
     ),
     "preparation": ("prepare",),
-    "quality": (
-        "standardize_daily_time",
-        "standardize_discharge",
-        "standardize_hourly_summary",
-        "standardize_humidity",
-        "standardize_precipitation",
-        "standardize_temperature",
-    ),
     "readers": (
         "read_netcdf",
         "read_station_table",

@@ -77,7 +77,6 @@ def _convert_units(
     da: xr.DataArray, name: str, target: str, declared_units: str | None
 ) -> tuple[xr.DataArray, bool]:
     """Resolve source units and report whether the source already uses the target."""
-    check_array(da)
     file_units = da.attrs.get("units")
     declared = (
         _parse_units(declared_units, name, target)

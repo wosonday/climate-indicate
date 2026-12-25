@@ -137,8 +137,6 @@ def test_highest_rain_on_record_is_accepted() -> None:
         ci.calculate_hot_days,
         ci.calculate_hurs_mean,
         ci.calculate_q_mean,
-        ci.standardize_daily_time,
-        ci.standardize_precipitation,
         partial(ci.calculate_aep, percent=[5]),
     ],
 )

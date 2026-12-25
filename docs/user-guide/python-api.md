@@ -179,4 +179,4 @@ spi = ci.calculate_spi(data["pr"], [3], (1981, 2010))
 | | `calculate_high_flow`, `calculate_low_flow` | `reference_period`, `exceedance`, `year_start_month` |
 | AEP | `calculate_aep` (nhận chuỗi trị số năm) | `percent`, `period`, `is_lowest=` |
 
-`days=`, `percent=`, `percentile=` nhận cả trị số ngoài các `id` có sẵn, như `days=7` ở trên. Các hàm `standardize_*` là từng bước bên trong `prepare`, vẫn gọi riêng được. Các đường import cũ, như `from climate_indicate.indices.drought import calculate_spi`, vẫn dùng được.
+`days=`, `percent=`, `percentile=` nhận cả trị số ngoài các `id` có sẵn, như `days=7` ở trên. Các đường import cũ, như `from climate_indicate.indices.drought import calculate_spi`, vẫn dùng được.
