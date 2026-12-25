@@ -292,10 +292,12 @@ def _warn_about_absent_parts(da: xr.DataArray, store: Path) -> None:
     This is no error, because writers leave out the parts that hold only that number.
     """
     array, absent, total = _open_parts(store, da.name)
+    if not absent:
+        return
     packing = {key: da.encoding[key] for key in _PACKING if key in da.encoding}
     stored = xr.Dataset({"fill": ((), array.fill_value or 0, packing)})
     value = float(xr.decode_cf(stored)["fill"])
-    if absent and not np.isnan(value):
+    if not np.isnan(value):
         warnings.warn(
             f"{store.name}: {absent} of {total} parts of {da.name!r} are absent and "
             f"read as {value:g}; if the store was copied, compare it with the original",
@@ -497,7 +499,8 @@ def read_zarr(
 ) -> xr.Dataset:
     """Open daily variables of Zarr stores, folders on disk, as read_netcdf does.
 
-    An absent part of a store is no error in Zarr. It is read as NaN, or as a number
-    such as 0, which gives a warning.
+    A store can lack files, for example after a copy that was cut off. Without days or
+    positions this is an error. Absent values are read as NaN, or as a number such as
+    0, which gives a warning.
     """
     return _read_named_grids(path, variables, missing, _open_zarr)
