@@ -267,7 +267,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.15.3" },
     { name = "xarray", specifier = ">=2026.1.0" },
     { name = "xclim", specifier = ">=1.0.2,<2" },
-    { name = "zarr", marker = "extra == 'zarr'", specifier = ">=3.1" },
+    { name = "zarr", marker = "extra == 'zarr'", specifier = ">=3.1.2" },
 ]
 provides-extras = ["parquet", "zarr"]
 
@@ -280,7 +280,7 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff" },
     { name = "types-pyyaml" },
-    { name = "zarr", specifier = ">=3.1" },
+    { name = "zarr", specifier = ">=3.1.2" },
 ]
 
 [[package]]

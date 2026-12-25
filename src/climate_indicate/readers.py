@@ -273,8 +273,8 @@ def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
     """Refuse days and positions that lack parts: values would be at wrong places.
 
     Most often Zarr reads an absent part as 0, and writers leave out a part that holds
-    only 0. So an axis can be complete without the file of its 0, which lies between
-    its neighbours then. Beside a gap it can also be a number that was lost.
+    only 0. So an axis can be complete without the file of its 0, which fits the usual
+    step then. If it does not fit, it can also be a number that was lost.
     """
     for name, coordinate in da.coords.items():
         if name not in da.dims and (name not in DEGREES or not coordinate.ndim):
@@ -291,7 +291,7 @@ def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
             raise ValueError(message)
         zero = np.flatnonzero(numbers == 0)[0]
         beside = steps[max(zero - 1, 0) : zero + 1]
-        if len(beside) and not np.allclose(beside, np.median(steps), rtol=0.1):
+        if len(beside) and not np.allclose(beside, np.median(steps), rtol=1e-3):
             _warn_about_parts(message, str(coordinate.values.ravel()[zero])[:10])
 
 

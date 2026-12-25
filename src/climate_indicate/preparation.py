@@ -21,7 +21,7 @@ from climate_indicate.quality import (
     standardize_temperature,
 )
 
-# Relative; float32 and packed integers hold -99.9 with an error of about 1e-7.
+# Relative; float32 holds -99.9 with an error of about 1e-7.
 _CODE_MARGIN = 1e-6
 # Kinds of dtype of integers and decimals, in NumPy and in pandas.
 _NUMBER_KINDS = "iuf"
@@ -47,7 +47,7 @@ def check_variable_names(names: Collection[object]) -> None:
 def _calculate_day_steps(dates: pd.Index) -> pd.Series:
     """Return the time from each date to the next, in days."""
     steps = pd.TimedeltaIndex(np.diff(dates.to_numpy()))
-    return pd.Series(steps / pd.Timedelta(days=1), dtype=float)
+    return pd.Series(steps.total_seconds() / 86400)
 
 
 def check_daily_steps(source: str, dates: pd.DatetimeIndex) -> None:
@@ -146,11 +146,12 @@ def _remove_codes(da: xr.DataArray, missing: float | Sequence[float]) -> xr.Data
     codes = np.atleast_1d(missing)
     if not np.issubdtype(codes.dtype, np.number) or not np.isfinite(codes).all():
         raise ValueError(f"missing: expected numbers such as -99, got {missing!r}")
-    # Values packed in 16 bits become float32, rounded in proportion to their offset.
-    packing = da.encoding if da.dtype == np.float32 else {}
-    offset = np.abs(packing.get("add_offset", 0)).max()
+    step = 0
+    if np.dtype(da.encoding.get("dtype", float)).kind in "iu":
+        step = np.abs(da.encoding.get("scale_factor", 0)).max()
     for code in codes.astype(float):
-        da = da.where(abs(da - code) > max(abs(code), offset) * _CODE_MARGIN)
+        # In a packed file, the stored number nearest to the code stands for it.
+        da = da.where(abs(da - code) > (step / 2 or abs(code) * _CODE_MARGIN))
     return da
 
 

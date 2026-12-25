@@ -54,8 +54,8 @@ def test_parquet_table_equals_csv(tmp_path: Path, flow: pd.DataFrame, dates: Any
         lambda flow: flow.astype("float32"),
         lambda flow: flow.astype("Float64"),
         lambda flow: flow.astype("double[pyarrow]"),
-        lambda flow: flow.astype(str).fillna("NA"),
-        lambda flow: flow.astype(str).fillna("NA").astype("category"),
+        lambda flow: flow.map(lambda value: "NA" if np.isnan(value) else str(value)),
+        lambda flow: flow.map(lambda value: "" if np.isnan(value) else str(value)).astype("category"),
         lambda flow: flow.map(lambda value: None if np.isnan(value) else Decimal(value)),
         lambda flow: flow.assign(B=None),
         lambda flow: flow.assign(B=pd.Series([None] * 4, flow.index, "null[pyarrow]")),
@@ -292,7 +292,8 @@ def _write_axis(
 ) -> None:
     """Write rain with one file for each number on one axis."""
     axes = {"time": np.arange(1, 4), "x": np.arange(5.0, 8)} | {name: np.array(numbers)}
-    rain = np.arange(1, 1 + len(axes["time"]) * len(axes["x"]), dtype="float32")
+    count = len(axes["time"]) * len(axes["x"])
+    rain = np.arange(1, 1 + count, dtype="float32") % 3000  # more is refused
     values = rain.reshape(len(axes["time"]), -1), {"units": "mm"}
     days = ("time", axes["time"], {"units": "days since 2001-01-01"})
     # A coordinate without cells is 0 in many files, and Zarr leaves it out.
@@ -315,7 +316,6 @@ def _write_axis(
         ("time", [0]),
         ("x", [0, 1, 2]),
         ("x", [1, 0, -1]),
-        ("x", [0, 21, 41, 61]),
     ],
 )
 def test_axis_without_the_file_of_its_zero_is_complete(
@@ -332,6 +332,15 @@ def test_axis_without_the_file_of_its_zero_is_complete(
 
 
 @pytest.mark.filterwarnings("error")
+def test_steps_rounded_to_32_bits_are_equal(tmp_path: Path) -> None:
+    store = tmp_path / "rain.zarr"
+    numbers = np.linspace(24, 0, 2401, dtype="float32")  # a grid of 1 km
+    _write_axis(store, "x", numbers, chunks=(2400,), fill_value=0.0)
+    assert len(_get_parts(store, "x")) == 1  # the second part holds only the 0
+    np.testing.assert_array_equal(ci.read_zarr(store, pr="tp").pr.x, numbers)
+
+
+@pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize(
     ("name", "numbers", "lost"),
     [
@@ -343,7 +352,7 @@ def test_axis_without_the_file_of_its_zero_is_complete(
         ("x", np.array([1, 2, 3], dtype="uint8"), -1),
         ("x", [0.0, 0.1, 0.2], -1),
         ("x", [5.0], 0),
-        ("x", ["A", "B"], 0),
+        ("x", np.array(["A", "B"], dtype=object), 0),
     ],
 )
 def test_axis_that_lost_a_file_is_an_error(
@@ -373,6 +382,7 @@ def test_axis_with_another_fill_value_is_never_complete_without_a_file(tmp_path:
         ("time", [1, 2, 3, 4], 0, "2001-01-01"),
         ("time", [-5, -4, -3, -2], -1, "2001-01-01"),
         ("x", [1, 2, 3], 0, "0"),
+        ("x", [3050, 2050, 1050, 50], -1, "0"),  # near 0, but not 0
     ],
 )
 def test_zero_beside_a_gap_gives_a_warning(

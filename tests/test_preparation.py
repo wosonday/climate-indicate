@@ -103,20 +103,32 @@ def test_missing_codes_become_nan_before_units_change(dtype: Any) -> None:
     np.testing.assert_allclose(tas.values, expected, atol=1e-4)
 
 
-def test_missing_code_matches_packed_and_integer_values() -> None:
-    packed = np.array([15, -999, 0], dtype="int16") * np.float32(0.1)
-    pr = ci.prepare(packed, "pr", "mm d-1", time=DAYS[:3], missing=-99.9)
+@pytest.mark.parametrize(
+    ("dtype", "raw", "scale", "offset", "code"),
+    [
+        ("int16", [4899, 4900, 4901], np.float32(0.01), np.float32(-50), -1),
+        # The same numbers from Zarr, whose attributes have no 32 bits.
+        ("int16", [4899, 4900, 4901], float(np.float32(0.01)), -50.0, -1),
+        ("int32", [-3_000_002, -3_000_001, -3_000_000], 1.0, 3e6, -1),
+        ("int16", [3, -200, 0], 0.5, 0.0, -99.8),
+        ("int32", [49_999, 50_000, 50_001], 1e-5, 50.0, 50.5),
+        # Decimals with a factor are not packed: the factor is no step between them.
+        ("float32", [-1.2, -1.0, -0.8], 10.0, 0.0, -10),
+    ],
+)
+def test_code_in_a_packed_file_is_the_nearest_number(
+    dtype: str, raw: list[float], scale: float, offset: float, code: float
+) -> None:
+    stored = np.array(raw, dtype), {"scale_factor": scale, "add_offset": offset}
+    source = xr.Dataset({"t": ("time", *stored)}, {"time": ("time", DAYS[:3])})
+    tas = ci.prepare(xr.decode_cf(source).t, "tas", "degC", missing=code)
+    np.testing.assert_array_equal(tas.isnull(), [False, True, False])
+
+
+def test_missing_code_matches_rounded_and_integer_values() -> None:
+    rounded = np.array([15, -999, 0], dtype="int16") * np.float32(0.1)
+    pr = ci.prepare(rounded, "pr", "mm d-1", time=DAYS[:3], missing=-99.9)
     np.testing.assert_allclose(pr.values, [1.5, np.nan, 0], atol=1e-6)
-    attrs = {"scale_factor": np.float32(0.01), "add_offset": np.float32(25.1)}
-    stored = xr.Variable("time", np.array([-2610, -2600], dtype="int16"), attrs)
-    decoded = xr.decode_cf(xr.Dataset({"t": stored}, {"time": ("time", DAYS[:2])})).t
-    tas = ci.prepare(decoded, "tas", "degC", missing=-1)
-    np.testing.assert_allclose(tas.values, [np.nan, -0.9], atol=1e-5)
-    # Values packed in 32 bits are exact, so the numbers beside the code stay.
-    stored = xr.Variable("time", np.arange(-1, 2, dtype="int32") - 3_000_000, {"add_offset": 3e6})
-    decoded = xr.decode_cf(xr.Dataset({"q": stored}, {"time": ("time", DAYS[:3])})).q
-    q = ci.prepare(decoded, "q", "m3 s-1", missing=-1)
-    np.testing.assert_array_equal(q.values, [np.nan, 0, 1])
     whole = np.array([1, -99, 0], dtype="int16")
     pr = ci.prepare(whole, "pr", "mm d-1", time=DAYS[:3], missing=-99)
     np.testing.assert_array_equal(pr.values, [1, np.nan, 0])
