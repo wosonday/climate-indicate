@@ -95,7 +95,7 @@ def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> np.nda
     elif kind not in ("integer", "floating", "decimal", "empty"):
         raise ValueError(f"{path.name}: {column}: {kind} values, not numbers")
     try:  # boundary: parse
-        return pd.to_numeric(values).to_numpy(dtype=float, na_value=np.nan)
+        return pd.to_numeric(values).to_numpy(dtype=float)
     except ValueError as error:
         raise ValueError(f"{path.name}: {column}: {error}") from error
 
