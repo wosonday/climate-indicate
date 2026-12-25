@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+from xarray.conventions import encode_cf_variable
 
 import climate_indicate as ci
 
@@ -111,18 +112,35 @@ def test_missing_codes_become_nan_before_units_change(dtype: Any) -> None:
         ("int16", [4899, 4900, 4901], float(np.float32(0.01)), -50.0, -1),
         ("int32", [-3_000_002, -3_000_001, -3_000_000], 1.0, 3e6, -1),
         ("int16", [3, -200, 0], 0.5, 0.0, -99.8),
-        ("int32", [49_999, 50_000, 50_001], 1e-5, 50.0, 50.5),
+        # Stored half a step away from the code, or a little more.
+        ("int16", [-24841, -24840, -24800], np.float32(12.4 / 65534), np.float32(3.7), -1),
+        # The number xarray stores for float32 data; the nearest one is -8 388 620.
+        ("int32", [0, -8_388_621, 1], np.float32(8.893e-6), np.float32(-25.3), -99.9),
         # Decimals with a factor are not packed: the factor is no step between them.
         ("float32", [-1.2, -1.0, -0.8], 10.0, 0.0, -10),
+        ("float32", [-102, -101, -100], np.float32(0.1), np.float32(10), -0.1),
     ],
 )
-def test_code_in_a_packed_file_is_the_nearest_number(
+def test_code_in_a_packed_file_is_the_number_stored_for_it(
     dtype: str, raw: list[float], scale: float, offset: float, code: float
 ) -> None:
     stored = np.array(raw, dtype), {"scale_factor": scale, "add_offset": offset}
     source = xr.Dataset({"t": ("time", *stored)}, {"time": ("time", DAYS[:3])})
     tas = ci.prepare(xr.decode_cf(source).t, "tas", "degC", missing=code)
     np.testing.assert_array_equal(tas.isnull(), [False, True, False])
+
+
+@pytest.mark.parametrize("kind", [np.float32, np.float64])
+@pytest.mark.parametrize("source", [np.float32, np.float64])
+def test_code_between_two_stored_numbers_is_found(kind: Any, source: Any) -> None:
+    # xarray stores 999.9 as 4999 or as 5000 steps of 0.2, depending on the types.
+    packing = {"scale_factor": kind(0.2), "add_offset": kind(0), "_FillValue": np.int16(-1)}
+    packing |= {"dtype": np.dtype("int16")}
+    rain = xr.Variable("time", np.array([1, 999.9, 3], source), encoding=packing)
+    stored = {"tp": encode_cf_variable(rain)}
+    decoded = xr.decode_cf(xr.Dataset(stored, {"time": ("time", DAYS[:3])})).tp
+    pr = ci.prepare(decoded, "pr", "mm", missing=999.9)
+    np.testing.assert_allclose(pr, [1, np.nan, 3], atol=1e-5)
 
 
 def test_missing_code_matches_rounded_and_integer_values() -> None:

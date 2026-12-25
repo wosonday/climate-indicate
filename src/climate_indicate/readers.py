@@ -15,12 +15,18 @@ import xarray as xr
 from climate_indicate.config import InputConfig
 from climate_indicate.preparation import (
     arrange_days,
+    calculate_day_steps,
     check_daily_steps,
     check_variable_names,
     is_text,
     prepare,
 )
-from climate_indicate.quality import DEGREES, check_temperature_order, match_cells
+from climate_indicate.quality import (
+    DATE_INDEXES,
+    DEGREES,
+    check_temperature_order,
+    match_cells,
+)
 
 # Attributes with which xarray turns a stored number into a value.
 _PACKING = ("_FillValue", "missing_value", "scale_factor", "add_offset", "_Unsigned")
@@ -289,6 +295,9 @@ def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
         steps = np.diff(numbers)
         if not ((steps > 0).all() or (steps < 0).all()):
             raise ValueError(message)
+        index = da.indexes.get(name)
+        if isinstance(index, DATE_INDEXES):  # the hour does not count
+            steps = calculate_day_steps(index.floor("D")).to_numpy()
         zero = np.flatnonzero(numbers == 0)[0]
         beside = steps[max(zero - 1, 0) : zero + 1]
         if len(beside) and not np.allclose(beside, np.median(steps), rtol=1e-3):

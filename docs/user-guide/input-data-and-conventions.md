@@ -26,7 +26,7 @@ Số liệu phải theo **ngày**. Bên trái là tên của climate-indicate, d
 
 ## Mã của giá trị thiếu
 
-Trong CSV, ô trống và `NA` là giá trị thiếu. Nếu số liệu dùng một con số để ghi giá trị thiếu, khai báo bằng `missing`, theo đơn vị gốc của số liệu. `prepare` và mọi hàm đọc đều có tham số này. Giá trị lệch mã dưới một phần triệu cũng được coi là mã, vì số 32 bit bị làm tròn. Trong tệp nén bằng `scale_factor`, giá trị lưu được gần mã nhất được coi là mã.
+Trong CSV, ô trống và `NA` là giá trị thiếu. Nếu số liệu dùng một con số để ghi giá trị thiếu, khai báo bằng `missing`, theo đơn vị gốc của số liệu. `prepare` và mọi hàm đọc đều có tham số này. Giá trị lệch mã dưới một phần triệu cũng được coi là mã, vì số 32 bit bị làm tròn. Trong tệp nén bằng `scale_factor`, mã cũng bị làm tròn khi lưu, nên giá trị cách mã không quá khoảng nửa bước nén được coi là mã.
 
 ```python
 import climate_indicate as ci

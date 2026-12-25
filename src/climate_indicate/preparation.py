@@ -23,6 +23,8 @@ from climate_indicate.quality import (
 
 # Relative; float32 holds -99.9 with an error of about 1e-7.
 _CODE_MARGIN = 1e-6
+# In steps between packed values: a half, and a little for the rounding of 32 bits.
+_STEP_MARGIN = 0.55
 # Kinds of dtype of integers and decimals, in NumPy and in pandas.
 _NUMBER_KINDS = "iuf"
 
@@ -44,7 +46,7 @@ def check_variable_names(names: Collection[object]) -> None:
             )
 
 
-def _calculate_day_steps(dates: pd.Index) -> pd.Series:
+def calculate_day_steps(dates: pd.Index) -> pd.Series:
     """Return the time from each date to the next, in days."""
     steps = pd.TimedeltaIndex(np.diff(dates.to_numpy()))
     return pd.Series(steps.total_seconds() / 86400)
@@ -63,8 +65,8 @@ def check_daily_steps(source: str, dates: pd.DatetimeIndex) -> None:
             f"{source}: expected daily data, got more than one value on "
             f"{days[repeated][0]:%Y-%m-%d}"
         )
-    shortest = _calculate_day_steps(dates).min()
-    usual = _calculate_day_steps(days).median()
+    shortest = calculate_day_steps(dates).min()
+    usual = calculate_day_steps(days).median()
     if shortest < 0.5 or usual > 1:
         raise ValueError(f"{source}: expected daily data")
 
@@ -146,12 +148,18 @@ def _remove_codes(da: xr.DataArray, missing: float | Sequence[float]) -> xr.Data
     codes = np.atleast_1d(missing)
     if not np.issubdtype(codes.dtype, np.number) or not np.isfinite(codes).all():
         raise ValueError(f"missing: expected numbers such as -99, got {missing!r}")
-    step = 0
-    if np.dtype(da.encoding.get("dtype", float)).kind in "iu":
-        step = np.abs(da.encoding.get("scale_factor", 0)).max()
+    # A file turns the numbers it stores into values with a factor and an offset.
+    scale, offset = (
+        abs(float(np.ravel(da.encoding.get(key, 0))[0]))
+        for key in ("scale_factor", "add_offset")
+    )
+    packed = scale and np.dtype(da.encoding.get("dtype", float)).kind in "iu"
     for code in codes.astype(float):
-        # In a packed file, the stored number nearest to the code stands for it.
-        da = da.where(abs(da - code) > (step / 2 or abs(code) * _CODE_MARGIN))
+        if packed:  # the code itself was rounded, by half a step at most
+            margin = max(abs(code) * _CODE_MARGIN, scale * _STEP_MARGIN)
+        else:
+            margin = max(abs(code), offset) * _CODE_MARGIN
+        da = da.where(abs(da - code) > margin)
     return da
 
 
