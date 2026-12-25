@@ -15,21 +15,15 @@ import xarray as xr
 from climate_indicate.config import InputConfig
 from climate_indicate.preparation import (
     arrange_days,
-    calculate_day_steps,
     check_daily_steps,
     check_variable_names,
     is_text,
     prepare,
 )
-from climate_indicate.quality import (
-    DATE_INDEXES,
-    DEGREES,
-    check_temperature_order,
-    match_cells,
-)
+from climate_indicate.quality import DEGREES, check_temperature_order, match_cells
 
 # Attributes with which xarray turns a stored number into a value.
-_PACKING = ("_FillValue", "missing_value", "scale_factor", "add_offset")
+_PACKING = ("_FillValue", "missing_value", "scale_factor", "add_offset", "_Unsigned")
 
 
 def _read_csv(path: Path, empty_message: str) -> pd.DataFrame:
@@ -93,13 +87,15 @@ def _select_columns(
 def _read_numeric_column(table: pd.DataFrame, column: str, path: Path) -> np.ndarray:
     """Return decimals; empty cells and NA are missing values."""
     values = table[column]
+    if values.dtype.kind not in "iuf":
+        values = values.astype(object)  # Parquet has many types for the same values
     kind = pd.api.types.infer_dtype(values)
     if kind == "string":
         values = values.mask(values.isin(("", "NA")))
     elif kind not in ("integer", "floating", "decimal", "empty"):
         raise ValueError(f"{path.name}: {column}: {kind} values, not numbers")
     try:  # boundary: parse
-        return pd.to_numeric(values).to_numpy(dtype=float)
+        return pd.to_numeric(values).to_numpy(dtype=float, na_value=np.nan)
     except ValueError as error:
         raise ValueError(f"{path.name}: {column}: {error}") from error
 
@@ -144,11 +140,12 @@ def _read_metadata(path: Path) -> tuple[list[str], dict[str, tuple[str, np.ndarr
         "no stations",
         optional=("elev",),
     )
-    ids = metadata["id"].astype(str).fillna("")
+    text = metadata[["id", "name"]]
+    text = text.astype(str).mask(text.isna(), "")  # pandas 2 writes "None"
+    ids = text["id"]
     if (ids == "").any() or ids.duplicated().any():
         raise ValueError(f"{path.name}: missing or duplicate station ID")
-    names = metadata["name"].astype(str).fillna("")
-    coordinates = {"name": ("station", names.to_numpy())}
+    coordinates = {"name": ("station", text["name"].to_numpy())}
     for column in ("lat", "lon", "elev"):
         if column in metadata:
             values = _read_numeric_column(metadata, column, path)
@@ -264,29 +261,40 @@ def _open_parts(store: Path, name: object) -> tuple[Any, int, int]:
     return array, total - stored, total
 
 
-def _is_first_day_only(days: pd.Index | None) -> bool:
-    """Tell whether all that is absent from an axis can be its first day.
-
-    Writers count the days from it, so it is 0, and leave out a part that is only 0.
-    """
-    if not isinstance(days, DATE_INDEXES):
-        return False
-    steps = calculate_day_steps(days)
-    return bool((steps > 0).all() and (steps[:1] == 1).all())
+def _warn_about_parts(message: str, value: str) -> None:
+    warnings.warn(
+        f"{message} and read as {value}; if the store was copied, compare it with the "
+        "original",
+        skip_file_prefixes=(str(Path(__file__).parent),),
+    )
 
 
 def _check_axis_parts(da: xr.DataArray, store: Path) -> None:
-    """Require every part with days and positions; Zarr reads an absent one as 0."""
+    """Refuse days and positions that lack parts: values would be at wrong places.
+
+    Zarr reads an absent part as 0, and writers leave out a part that holds only 0. So
+    an axis can be complete without the file of its 0. Beside a gap no one can tell.
+    """
     for name, coordinate in da.coords.items():
-        if name in da.dims or (name in DEGREES and coordinate.ndim):
-            _, absent, total = _open_parts(store, name)
-            if absent and not _is_first_day_only(da.indexes.get(name)):
-                raise ValueError(
-                    f"{store.name}: {absent} of {total} parts of {name!r} are absent"
-                )
+        if name not in da.dims and (name not in DEGREES or not coordinate.ndim):
+            continue
+        axis, absent, total = _open_parts(store, name)
+        if not absent:
+            continue
+        message = f"{store.name}: {absent} of {total} parts of {name!r} are absent"
+        if axis.dtype.kind not in "iuf":
+            raise ValueError(message)
+        numbers = axis[:].astype(float).ravel()
+        steps = np.diff(numbers)
+        zeros = np.flatnonzero(numbers == (axis.fill_value or 0))
+        if len(zeros) != 1 or not ((steps > 0).all() or (steps < 0).all()):
+            raise ValueError(message)
+        beside = steps[max(zeros[0] - 1, 0) : zeros[0] + 1]
+        if len(beside) and not np.allclose(beside, np.median(steps), rtol=0.1):
+            _warn_about_parts(message, str(coordinate.values.ravel()[zeros[0]])[:10])
 
 
-def _warn_about_absent_parts(da: xr.DataArray, store: Path) -> None:
+def _warn_about_absent_values(da: xr.DataArray, store: Path) -> None:
     """Warn when Zarr gives a number, not NaN, for a part that is not on disk.
 
     This is no error, because writers leave out the parts that hold only that number.
@@ -298,11 +306,8 @@ def _warn_about_absent_parts(da: xr.DataArray, store: Path) -> None:
     stored = xr.Dataset({"fill": ((), array.fill_value or 0, packing)})
     value = float(xr.decode_cf(stored)["fill"])
     if not np.isnan(value):
-        warnings.warn(
-            f"{store.name}: {absent} of {total} parts of {da.name!r} are absent and "
-            f"read as {value:g}; if the store was copied, compare it with the original",
-            skip_file_prefixes=(str(Path(__file__).parent),),
-        )
+        message = f"{store.name}: {absent} of {total} parts of {da.name!r} are absent"
+        _warn_about_parts(message, f"{value:g}")
 
 
 def _select_variables(
@@ -321,7 +326,7 @@ def _select_variables(
             raise ValueError(f"{path.name}: missing variable {name!r}; it has {found}")
         if path.is_dir():
             _check_axis_parts(sources[path][name], path)
-            _warn_about_absent_parts(sources[path][name], path)
+            _warn_about_absent_values(sources[path][name], path)
         da = arrange_days(sources[path][name], f"{path.name}: {key}")
         # Compare observed days before filling gaps, allowing different times of day.
         da = da.assign_coords(time=da.time.dt.floor("D")).rename(key)

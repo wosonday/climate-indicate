@@ -55,10 +55,12 @@ def test_parquet_table_equals_csv(tmp_path: Path, flow: pd.DataFrame, dates: Any
         lambda flow: flow.astype("Float64"),
         lambda flow: flow.astype("double[pyarrow]"),
         lambda flow: flow.astype(str).fillna("NA"),
+        lambda flow: flow.astype(str).fillna("NA").astype("category"),
         lambda flow: flow.map(lambda value: None if np.isnan(value) else Decimal(value)),
         lambda flow: flow.assign(B=None),
+        lambda flow: flow.assign(B=pd.Series([None] * 4, flow.index, "null[pyarrow]")),
     ],
-    ids=["float32", "nullable", "pyarrow", "text", "decimal", "empty"],
+    ids=["float32", "nullable", "pyarrow", "text", "category", "decimal", "empty", "null"],
 )
 def test_columns_of_any_number_type_are_read(
     tmp_path: Path, flow: pd.DataFrame, convert: Any
@@ -149,8 +151,9 @@ def test_parquet_errors_name_the_file(tmp_path: Path, flow: pd.DataFrame) -> Non
     flow.assign(B="dry").to_parquet(path)
     with pytest.raises(ValueError, match=r"^flow\.parquet: B: .*dry"):
         _read_flow(path)
-    flags = np.array([True, None, False, True], dtype=object)
-    for wrong in (flow["B"] > 6, flags, flow.index, flow.index - flow.index[0]):
+    flags = pd.Series([True, None, False, True], flow.index, object)
+    dates = flow.index.to_series()
+    for wrong in (flow["B"] > 6, flags, flags.astype("category"), dates, dates - dates.iloc[0]):
         flow.assign(B=wrong).to_parquet(path)
         with pytest.raises(ValueError, match=r"^flow\.parquet: B: .* not numbers"):
             _read_flow(path)
@@ -248,6 +251,17 @@ def test_absent_parts_that_read_as_a_number_give_a_warning(
     assert [warning.filename for warning in warnings] == [__file__]
 
 
+def test_absent_part_of_unsigned_numbers_gives_a_warning(tmp_path: Path) -> None:
+    attrs = {"units": "mm", "_Unsigned": "true", "missing_value": np.int16(-1), "scale_factor": 0.01}
+    grid = _create_grid().round().astype("int16")
+    grid.tp.attrs = attrs
+    encoding = {"tp": {"chunks": (20, 2, 3), "fill_value": -1}}
+    grid.to_zarr(tmp_path / "rain.zarr", zarr_format=3, consolidated=False, encoding=encoding)
+    _get_parts(tmp_path / "rain.zarr")[0].unlink()
+    with pytest.warns(UserWarning, match=r"absent and read as 655\.35;"):
+        ci.read_zarr(tmp_path / "rain.zarr", pr="tp")
+
+
 @pytest.mark.filterwarnings("error")
 def test_parts_of_a_sharded_store_are_counted(tmp_path: Path) -> None:
     grid = _create_grid().round().astype("int16")
@@ -273,33 +287,88 @@ def test_absent_part_that_reads_as_a_code_is_missing(tmp_path: Path, version: An
     assert pr.isnull().all(("lat", "lon")).sum() == 20
 
 
+def _write_axis(store: Path, name: str, numbers: Any, version: Any = 3) -> None:
+    """Write rain with one file for each number on one axis."""
+    axes = {"time": np.arange(1, 4), "x": np.arange(5.0, 8)} | {name: np.array(numbers)}
+    rain = np.arange(1, 1 + len(axes["time"]) * len(axes["x"]), dtype="float32")
+    values = rain.reshape(len(axes["time"]), -1), {"units": "mm"}
+    days = ("time", axes["time"], {"units": "days since 2001-01-01"})
+    # A coordinate without cells is 0 in many files, and Zarr leaves it out.
+    places = {"time": days, "x": axes["x"], "spatial_ref": 0}
+    xr.Dataset({"tp": (("time", "x"), *values)}, places).to_zarr(
+        store, zarr_format=version, consolidated=False, encoding={name: {"chunks": (1,)}}
+    )
+
+
 @pytest.mark.filterwarnings("error")
 @pytest.mark.parametrize("version", [2, 3])
 @pytest.mark.parametrize(
-    ("days", "stored"),
+    ("name", "numbers"),
     [
-        ([0, 1, 2, 6, 7], 4),  # the first day is 0, and Zarr leaves out such a part
-        ([1, 2, 3], 3),
-        ([0], 0),
+        ("time", [0, 1, 2, 6, 7]),
+        ("time", [-2, -1, 0, 1]),
+        ("time", [0]),
+        ("x", [0, 1, 2]),
+        ("x", [1, 0, -1]),
     ],
 )
-def test_absent_day_is_an_error(
-    tmp_path: Path, version: Any, days: list[int], stored: int
+def test_axis_without_the_file_of_its_zero_is_complete(
+    tmp_path: Path, name: str, numbers: list[int], version: Any
 ) -> None:
     store = tmp_path / "rain.zarr"
-    encoding = {"units": "days since 2001-01-01", "dtype": "int64", "chunks": (1,)}
-    grid = _create_grid().isel(time=days).assign_coords(spatial_ref=0)  # also left out
-    grid.to_zarr(store, zarr_format=version, consolidated=False, encoding={"time": encoding})
-    parts = _get_parts(store, "time")
-    assert len(parts) == stored
+    _write_axis(store, name, numbers, version)
+    assert len(_get_parts(store, name)) == len(numbers) - 1  # Zarr does not write a 0
     pr = ci.read_zarr(store, pr="tp").pr.dropna("time")
-    np.testing.assert_array_equal(pr.time, grid.time)
-    for part in parts:
-        content = part.read_bytes()
-        part.unlink()
-        with pytest.raises(ValueError, match=r"^rain\.zarr: . of . parts of 'time' are absent$"):
-            ci.read_zarr(store, pr="tp")
-        part.write_bytes(content)
+    zero = np.datetime64("2001-01-01") if name == "time" else 0
+    unit = np.timedelta64(1, "D") if name == "time" else 1
+    np.testing.assert_array_equal((pr[name].values - zero) / unit, numbers)
+    np.testing.assert_array_equal(pr.values.ravel(), np.arange(1, pr.size + 1))
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("name", "numbers", "lost"),
+    [
+        ("time", [1, 2, 3], 1),
+        ("time", [1, 2, 3], 2),
+        ("time", [0, 1, 2], 0),
+        ("time", [3, 2, 1], 0),
+        ("x", [1, 2, 3], -1),
+        ("x", [0.0, 0.1, 0.2], -1),
+        ("x", ["A", "B"], 0),
+    ],
+)
+def test_axis_that_lost_a_file_is_an_error(
+    tmp_path: Path, name: str, numbers: list[Any], lost: int
+) -> None:
+    store = tmp_path / "rain.zarr"
+    _write_axis(store, name, numbers)
+    ci.read_zarr(store, pr="tp")
+    _get_parts(store, name)[lost].unlink()
+    with pytest.raises(ValueError, match=rf"^rain\.zarr: . of . parts of '{name}' are absent$"):
+        ci.read_zarr(store, pr="tp")
+
+
+@pytest.mark.parametrize(
+    ("name", "numbers", "lost", "value"),
+    [
+        ("time", [0, 2, 3, 4], None, "2001-01-01"),  # complete, but no one can tell
+        ("time", [1, 2, 3, 4], 0, "2001-01-01"),
+        ("time", [-5, -4, -3, -2], -1, "2001-01-01"),
+        ("x", [1, 2, 3], 0, "0"),
+    ],
+)
+def test_zero_beside_a_gap_gives_a_warning(
+    tmp_path: Path, name: str, numbers: list[int], lost: int | None, value: str
+) -> None:
+    store = tmp_path / "rain.zarr"
+    _write_axis(store, name, numbers)
+    if lost is not None:
+        _get_parts(store, name)[lost].unlink()
+    message = rf"rain\.zarr: 1 of . parts of '{name}' are absent and read as {value};"
+    with pytest.warns(UserWarning, match=message) as warnings:
+        ci.read_zarr(store, pr="tp")
+    assert [warning.filename for warning in warnings] == [__file__]
 
 
 @pytest.mark.parametrize("version", [2, 3])

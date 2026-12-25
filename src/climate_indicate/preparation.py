@@ -9,7 +9,6 @@ import xarray as xr
 
 from climate_indicate.config import HOURLY_VARIABLES, VariableName
 from climate_indicate.quality import (
-    DATE_INDEXES,
     check_array,
     check_dates,
     check_variable,
@@ -45,7 +44,7 @@ def check_variable_names(names: Collection[object]) -> None:
             )
 
 
-def calculate_day_steps(dates: pd.Index) -> pd.Series:
+def _calculate_day_steps(dates: pd.Index) -> pd.Series:
     """Return the time from each date to the next, in days."""
     steps = pd.TimedeltaIndex(np.diff(dates.to_numpy()))
     return pd.Series(steps / pd.Timedelta(days=1), dtype=float)
@@ -64,8 +63,8 @@ def check_daily_steps(source: str, dates: pd.DatetimeIndex) -> None:
             f"{source}: expected daily data, got more than one value on "
             f"{days[repeated][0]:%Y-%m-%d}"
         )
-    shortest = calculate_day_steps(dates).min()
-    usual = calculate_day_steps(days).median()
+    shortest = _calculate_day_steps(dates).min()
+    usual = _calculate_day_steps(days).median()
     if shortest < 0.5 or usual > 1:
         raise ValueError(f"{source}: expected daily data")
 
@@ -80,6 +79,9 @@ def arrange_days(da: xr.DataArray, source: str) -> xr.DataArray:
         raise ValueError(f"{source}: no dimension 'time'; dimensions: {found}")
     if not da.sizes["time"]:
         raise ValueError(f"{source}: no days of data")
+    dates = da.indexes.get("time", pd.Index([]))
+    if dates.dtype.kind == "M" and not isinstance(dates, pd.DatetimeIndex):
+        da = da.assign_coords(time=pd.DatetimeIndex(dates))  # held by pyarrow
     check_dates(da, source)
     da = da.sortby("time").transpose("time", ...)
     # Also a CFTimeIndex, which has the methods of a DatetimeIndex.
@@ -87,15 +89,9 @@ def arrange_days(da: xr.DataArray, source: str) -> xr.DataArray:
     return da
 
 
-def _read_days(days: pd.Index) -> pd.Index:
-    """Turn dates held by pyarrow into dates of pandas."""
-    return pd.DatetimeIndex(days) if days.dtype.kind == "M" else days
-
-
 def _read_pandas(table: pd.Series | pd.DataFrame, variable: str) -> xr.DataArray:
     """Take the index as days and each column of a table as a station."""
-    table = table.set_axis(_read_days(table.index), axis="index")
-    if not isinstance(table.index, DATE_INDEXES):
+    if table.index.dtype.kind != "M" and not isinstance(table.index, xr.CFTimeIndex):
         raise ValueError(
             f"{variable}: no dates in the index of the table; read it with "
             'index_col="date", parse_dates=True, or use pd.to_datetime'
@@ -127,7 +123,7 @@ def _create_array(data: object, variable: str, time: Any) -> xr.DataArray:
                 "time: give the days of a NumPy array, such as "
                 'pd.date_range("2001-01-01", "2001-12-31")'
             )
-        days = _read_days(pd.Index(time, name="time"))
+        days = pd.Index(time, name="time")
         return xr.DataArray(data).rename(dim_0="time").assign_coords(time=days)
     if time is not None:
         raise ValueError(
@@ -150,8 +146,10 @@ def _remove_codes(da: xr.DataArray, missing: float | Sequence[float]) -> xr.Data
     codes = np.atleast_1d(missing)
     if not np.issubdtype(codes.dtype, np.number) or not np.isfinite(codes).all():
         raise ValueError(f"missing: expected numbers such as -99, got {missing!r}")
-    # The error of a packed value grows with the offset that was added to it.
-    offset = np.abs(da.encoding.get("add_offset", 0)).max()
+    # Values packed in 16 bits become float32, rounded in proportion to their offset.
+    # The offset is at most 33 000 steps, so the margin stays far below one step.
+    packing = da.encoding if da.dtype == np.float32 else {}
+    offset = np.abs(packing.get("add_offset", 0)).max()
     for code in codes.astype(float):
         da = da.where(abs(da - code) > max(abs(code), offset) * _CODE_MARGIN)
     return da

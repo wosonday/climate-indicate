@@ -112,6 +112,11 @@ def test_missing_code_matches_packed_and_integer_values() -> None:
     decoded = xr.decode_cf(xr.Dataset({"t": stored}, {"time": ("time", DAYS[:2])})).t
     tas = ci.prepare(decoded, "tas", "degC", missing=-1)
     np.testing.assert_allclose(tas.values, [np.nan, -0.9], atol=1e-5)
+    # Values packed in 32 bits are exact, so the numbers beside the code stay.
+    stored = xr.Variable("time", np.arange(-1, 2, dtype="int32") - 3_000_000, {"add_offset": 3e6})
+    decoded = xr.decode_cf(xr.Dataset({"q": stored}, {"time": ("time", DAYS[:3])})).q
+    q = ci.prepare(decoded, "q", "m3 s-1", missing=-1)
+    np.testing.assert_array_equal(q.values, [np.nan, 0, 1])
     whole = np.array([1, -99, 0], dtype="int16")
     pr = ci.prepare(whole, "pr", "mm d-1", time=DAYS[:3], missing=-99)
     np.testing.assert_array_equal(pr.values, [1, np.nan, 0])
@@ -198,6 +203,8 @@ def test_dates_of_pyarrow_are_dates(dtype: Any) -> None:
     xr.testing.assert_identical(ci.prepare(_create_table(days), "pr", "mm d-1"), expected)
     pr = ci.prepare(np.array(RAIN), "pr", "mm d-1", time=days)
     assert pr.indexes["time"].equals(expected.indexes["time"])
+    array = pd.Series(RAIN, pd.Index(days, name="time")).to_xarray()
+    xr.testing.assert_identical(ci.prepare(array, "pr", "mm d-1"), pr)
 
 
 def test_columns_must_be_stations_with_numbers() -> None:
