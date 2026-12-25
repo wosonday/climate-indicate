@@ -24,8 +24,10 @@ uv sync
 Hai lệnh trên đã cài sẵn `pyarrow` (đọc Parquet) và `zarr`. Khi cài gói này vào một dự án khác, hai thư viện đó là tùy chọn:
 
 ```bash
-uv add "climate-indicate[parquet,zarr] @ D:/Project/climate-indicate"
+uv add "climate-indicate[parquet,zarr] @ git+https://github.com/wosonday/climate-indicate"
 ```
+
+Nếu đã có sẵn mã nguồn trên máy, thay phần sau `@` bằng đường dẫn tới thư mục đó.
 
 ## Dùng thử
 
