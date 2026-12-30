@@ -54,10 +54,13 @@ testpaths = ["tests"]
 target-version = "py314"
 # Harness scripts are copied from the shared harness and checked there.
 extend-exclude = [
+    "scripts/build_review.py",
     "scripts/check_brief.py",
     "scripts/check_guardrails.py",
+    "scripts/check_notes.py",
     "scripts/check_review.py",
     "scripts/ratchet_report.py",
+    "scripts/release_gate.py",
 ]
 
 [tool.ruff.lint]
