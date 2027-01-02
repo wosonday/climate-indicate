@@ -4,6 +4,13 @@ Công cụ tính các chỉ số về mưa, hạn, nhiệt độ, độ ẩm và
 
 Số liệu vào là bảng pandas, mảng NumPy hoặc xarray, hay tệp CSV, Parquet, NetCDF, Zarr. Mọi đường vào đều qua cùng một bước tiền xử lý: xếp ngày, đổi mã thiếu, đổi đơn vị, kiểm tra giá trị. Vì vậy cùng số liệu thì cùng kết quả, dù ở định dạng nào.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/rainfall-to-spi-dark.svg">
+  <img src="docs/images/rainfall-to-spi-light.svg" width="100%" alt="Tổng mưa 3 tháng và SPI-3 giai đoạn 2003–2010 trên số liệu giả; đợt hạn dài nhất trong hình kéo dài 4 tháng, từ 10/2005 đến 1/2006">
+</picture>
+
+Ví dụ với số liệu giả: tổng mưa 3 tháng (trên) được so với cùng tháng trong kỳ tham chiếu 1981–2010 để ra SPI-3 (dưới). Tháng có SPI-3 từ −1 trở xuống là tháng hạn.
+
 ## Cài đặt
 
 Yêu cầu **Python >= 3.14** và [uv](https://docs.astral.sh/uv/).
