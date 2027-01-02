@@ -77,3 +77,11 @@ pr = ci.read_station_table("rain.csv", "pr", "mm d-1")["pr"]
 - [Chọn, tìm và dùng Tmax, Tmin](docs/temperature-indices.md)
 - [Chạy với kịch bản biến đổi khí hậu](docs/climate-scenarios.md)
 - [Chạy bằng tệp YAML và dòng lệnh](docs/user-guide/yaml-and-cli.md)
+
+## Dựng lại hình minh họa
+
+Sửa [`page.html`](docs/visuals/rainfall-to-spi/page.html) rồi chạy lệnh sau để tạo lại SVG và GIF, mỗi loại có bản nền sáng và nền tối. Cần Chrome hoặc Edge và Node 22 trở lên.
+
+```bash
+uv run --no-project --with pillow python docs/visuals/export_readme.py docs/visuals/rainfall-to-spi/page.html docs/images/rainfall-to-spi
+```
